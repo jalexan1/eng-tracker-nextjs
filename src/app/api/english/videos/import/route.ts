@@ -9,7 +9,7 @@
  *  3. InnerTube MWEB  — mobile web, perfil de bot diferente al WEB bloqueado
  *  4. Invidious API   — proxy open-source de YouTube (no es AWS, bypasea bloqueos)
  *  5. timedtext directo — API pública /api/timedtext, funciona para CC manuales
- *  6. youtubei.js     — librería InnerTube completa con manejo de po_token (2024+)
+ *  6. Groq Whisper    — descarga audio via Invidious → transcribe con IA de audio
  *
  * Cada estrategia cae en try/catch independiente.
  * Si todas fallan → guarda en Pendientes y devuelve 422.
@@ -20,8 +20,10 @@ import { cookies } from 'next/headers'
 import { db, english } from '@lib/db'
 import { eq } from 'drizzle-orm'
 
-const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
-const GROQ_MODEL   = 'openai/gpt-oss-120b'
+const GROQ_API_URL       = 'https://api.groq.com/openai/v1/chat/completions'
+const GROQ_WHISPER_URL   = 'https://api.groq.com/openai/v1/audio/transcriptions'
+const GROQ_MODEL         = 'openai/gpt-oss-120b'
+const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo'
 
 // ─── Claves públicas de los clientes oficiales de YouTube ────────
 // Estas claves están hardcodeadas en las apps oficiales de YouTube.
@@ -393,98 +395,144 @@ async function strategy5_timedtext(videoId: string): Promise<string | null> {
 }
 
 // ════════════════════════════════════════════════════════════════
-// ESTRATEGIA 6 — youtubei.js (InnerTube completo con po_token)
-// La implementación más completa del protocolo InnerTube.
-// Maneja VISITOR_DATA, po_token y sesión interna automáticamente.
-// Se importa dinámicamente para evitar problemas de ESM en Next.js.
+// ESTRATEGIA 6 — Groq Whisper via Invidious Audio
+//
+// Cuando todas las estrategias de subtítulos fallan (bloqueo de
+// YouTube desde Vercel/AWS), descargamos el stream de audio m4a
+// (itag=140) a través de Invidious y lo enviamos a Groq Whisper.
+//
+// Flujo:
+//   Invidious /latest_version?id={videoId}&itag=140&local=true
+//     → audio m4a en memoria (~1 MB/min de video)
+//     → POST https://api.groq.com/openai/v1/audio/transcriptions
+//        model: whisper-large-v3-turbo
+//        language: en
+//     → texto transcrito
+//
+// Límites Groq free tier: 25 MB por archivo, 2,000 req/día.
+// Un TED Talk de 18 min pesa ~18 MB → bien dentro del límite.
+// Si supera el límite: retorna 429, nunca cobra.
 // ════════════════════════════════════════════════════════════════
-async function strategy6_youtubeijs(videoId: string): Promise<string | null> {
-  try {
-    // Import dinámico — evita conflictos ESM/CJS en el bundle de Next.js
-    const { Innertube } = await import('youtubei.js')
+async function strategy6_groqWhisper(
+  videoId: string,
+  groqKey: string,
+): Promise<string | null> {
+  const MAX_AUDIO_BYTES = 24 * 1024 * 1024 // 24 MB (margen bajo el límite de 25 MB)
 
-    const yt = await Innertube.create({
-      lang:             'en',
-      location:         'US',
-      retrieve_player:  false,
-    })
-
-    const info = await yt.getInfo(videoId)
-
-    // Intentar transcript estructurado primero
+  for (const instance of INVIDIOUS_INSTANCES) {
     try {
-      const transcriptPanel = await info.getTranscript()
-      const segments =
-        (transcriptPanel as unknown as {
-          transcript?: {
-            content?: {
-              body?: {
-                initial_segments?: Array<{
-                  snippet?: { runs?: Array<{ text?: string }> }
-                }>
-              }
-            }
-          }
-        }).transcript?.content?.body?.initial_segments ?? []
+      console.log(`[strategy6_groqWhisper] Intentando audio desde ${instance}`)
 
-      const text = segments
-        .map((seg) => seg.snippet?.runs?.map((r) => r.text ?? '').join('') ?? '')
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
+      // Paso 1 — Descargar stream de audio (itag=140 = m4a audio-only)
+      const audioUrl = `${instance}/latest_version?id=${videoId}&itag=140&local=true`
+      const ctrl     = new AbortController()
+      const timer    = setTimeout(() => ctrl.abort(), 50_000) // 50 s para descarga
 
-      if (text.length > 50) return text
-    } catch {
-      /* si getTranscript falla intentamos vía captions */
-    }
+      let audioBuffer: ArrayBuffer
+      try {
+        const audioRes = await fetch(audioUrl, {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LangTracker/1.0)' },
+        })
+        clearTimeout(timer)
 
-    // Fallback: usar caption tracks del playerData
-    const captionTracks = (info as unknown as {
-      captions?: {
-        caption_tracks?: Array<{
-          language_code?: string
-          kind?: string
-          base_url?: string
-        }>
+        if (!audioRes.ok) {
+          console.log(`[strategy6_groqWhisper] ${instance} → HTTP ${audioRes.status}`)
+          continue
+        }
+
+        audioBuffer = await audioRes.arrayBuffer()
+      } catch (err) {
+        clearTimeout(timer)
+        console.log(`[strategy6_groqWhisper] ${instance} → error descarga:`, err)
+        continue
       }
-    }).captions?.caption_tracks
 
-    if (!captionTracks || captionTracks.length === 0) return null
+      // Verificar tamaño (Groq free tier: 25 MB máximo)
+      if (audioBuffer.byteLength === 0) {
+        console.log(`[strategy6_groqWhisper] ${instance} → audio vacío`)
+        continue
+      }
+      if (audioBuffer.byteLength > MAX_AUDIO_BYTES) {
+        console.warn(
+          `[strategy6_groqWhisper] Audio muy grande: ${(audioBuffer.byteLength / 1024 / 1024).toFixed(1)} MB > 24 MB`,
+        )
+        // No hacer continue — intentar de todos modos; Groq rechazará con error claro
+      }
 
-    const track =
-      captionTracks.find((t) => t.language_code === 'en' && !t.kind) ??
-      captionTracks.find((t) => t.language_code === 'en') ??
-      captionTracks.find((t) => t.language_code?.startsWith('en')) ??
-      captionTracks[0]
+      console.log(
+        `[strategy6_groqWhisper] Audio descargado: ${(audioBuffer.byteLength / 1024 / 1024).toFixed(2)} MB`,
+      )
 
-    if (!track?.base_url) return null
+      // Paso 2 — Enviar a Groq Whisper
+      const formData = new FormData()
+      formData.append(
+        'file',
+        new Blob([audioBuffer], { type: 'audio/mp4' }),
+        `${videoId}.m4a`,
+      )
+      formData.append('model',    GROQ_WHISPER_MODEL)
+      formData.append('language', 'en')
+      formData.append('response_format', 'text')
 
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 10_000)
-    try {
-      const res = await fetch(decodeYtUrl(track.base_url), { signal: ctrl.signal })
-      if (!res.ok) return null
-      return parseXmlToText(await res.text())
-    } finally {
-      clearTimeout(timer)
+      const whisperCtrl  = new AbortController()
+      const whisperTimer = setTimeout(() => whisperCtrl.abort(), 30_000) // 30 s para Whisper
+
+      try {
+        const whisperRes = await fetch(GROQ_WHISPER_URL, {
+          method:  'POST',
+          signal:  whisperCtrl.signal,
+          headers: { Authorization: `Bearer ${groqKey}` },
+          body:    formData,
+        })
+        clearTimeout(whisperTimer)
+
+        if (!whisperRes.ok) {
+          const errText = await whisperRes.text().catch(() => '')
+          console.error(`[strategy6_groqWhisper] Groq Whisper HTTP ${whisperRes.status}: ${errText}`)
+          // Si es 429 (rate limit) no tiene sentido intentar otra instancia
+          if (whisperRes.status === 429) return null
+          continue
+        }
+
+        // response_format=text → el body es texto plano directamente
+        const transcript = (await whisperRes.text()).trim()
+        if (transcript.length > 50) {
+          console.log(`[strategy6_groqWhisper] OK → ${transcript.length} chars`)
+          return transcript
+        }
+
+        console.log(`[strategy6_groqWhisper] Whisper devolvió texto muy corto`)
+        return null
+      } catch (err) {
+        clearTimeout(whisperTimer)
+        console.error(`[strategy6_groqWhisper] Error llamando Groq Whisper:`, err)
+        return null
+      }
+    } catch (err) {
+      console.error(`[strategy6_groqWhisper] Error inesperado con ${instance}:`, err)
+      continue
     }
-  } catch (err) {
-    console.error('[strategy6_youtubeijs]', err)
-    return null
   }
+
+  console.warn(`[strategy6_groqWhisper] Todas las instancias Invidious fallaron`)
+  return null
 }
 
 // ════════════════════════════════════════════════════════════════
 // ORQUESTADOR — 6 estrategias en cascada con logging
 // ════════════════════════════════════════════════════════════════
-async function fetchTranscript(videoId: string): Promise<string | null> {
+async function fetchTranscript(
+  videoId: string,
+  groqKey: string,
+): Promise<string | null> {
   const strategies = [
     { name: 'IOS InnerTube',     fn: () => strategy1_ios(videoId) },
     { name: 'ANDROID InnerTube', fn: () => strategy2_android(videoId) },
     { name: 'MWEB InnerTube',    fn: () => strategy3_mweb(videoId) },
     { name: 'Invidious API',     fn: () => strategy4_invidious(videoId) },
     { name: 'timedtext directo', fn: () => strategy5_timedtext(videoId) },
-    { name: 'youtubei.js',       fn: () => strategy6_youtubeijs(videoId) },
+    { name: 'Groq Whisper',      fn: () => strategy6_groqWhisper(videoId, groqKey) },
   ]
 
   for (const { name, fn } of strategies) {
@@ -614,14 +662,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Error al crear el registro del video' }, { status: 500 })
   }
 
-  // ── Intentar obtener transcript con las 5 estrategias ───────────
-  const transcript = await fetchTranscript(youtubeId)
+  // ── Intentar obtener transcript con las 6 estrategias ───────────
+  const transcript = await fetchTranscript(youtubeId, groqKey)
 
   if (!transcript) {
     await db.insert(english.pendingFeatures).values({
       userId,
       title:       `Video sin subtítulos: ${url}`,
-      description: 'No fue posible extraer los subtítulos con las 6 estrategias disponibles.',
+      description: 'No fue posible extraer los subtítulos con las 6 estrategias disponibles (incluye Groq Whisper).',
       context:     'import-video',
       status:      'pending',
       priority:    1,
@@ -634,7 +682,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:   'Este video no tiene subtítulos disponibles.',
-        detail:  'Se intentaron 6 métodos distintos de extracción (incluyendo youtubei.js). El video fue guardado en la lista de Pendientes.',
+        detail:  'Se intentaron 6 métodos distintos de extracción (incluyendo Groq Whisper). El video fue guardado en la lista de Pendientes.',
         videoId: newVideo.id,
         pending: true,
       },
@@ -705,4 +753,4 @@ export async function POST(req: NextRequest) {
     sentencesCount: aiData.sentences?.length ?? 0,
   })
 }
-// v32
+// v33

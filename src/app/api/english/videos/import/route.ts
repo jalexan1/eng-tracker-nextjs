@@ -2,11 +2,17 @@
  * POST /api/english/videos/import
  * Pipeline: YouTube URL → transcript → IA extrae verbos/frases/categoría → DB
  *
- * fetchTranscript usa 4 estrategias encadenadas:
- *   1. InnerTube ANDROID  — cliente más permisivo desde servidores (igual que yt-dlp)
- *   2. InnerTube TVHTML5  — segundo cliente sin bot-detection de browser
- *   3. timedtext directo  — API pública /api/timedtext para videos con CC
- *   4. HTML scraping      — extrae ytInitialPlayerResponse del HTML con UA de Chrome
+ * fetchTranscript — 6 estrategias en cascada:
+ *
+ *  1. InnerTube IOS   — cliente iOS oficial (lo que usa yt-dlp en 2024-2025)
+ *  2. InnerTube ANDROID v19.44 — cliente Android actualizado
+ *  3. InnerTube MWEB  — mobile web, perfil de bot diferente al WEB bloqueado
+ *  4. Invidious API   — proxy open-source de YouTube (no es AWS, bypasea bloqueos)
+ *  5. timedtext directo — API pública /api/timedtext, funciona para CC manuales
+ *  6. youtubei.js     — librería InnerTube completa con manejo de po_token (2024+)
+ *
+ * Cada estrategia cae en try/catch independiente.
+ * Si todas fallan → guarda en Pendientes y devuelve 422.
  */
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
@@ -17,11 +23,23 @@ import { eq } from 'drizzle-orm'
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions'
 const GROQ_MODEL   = 'openai/gpt-oss-120b'
 
-// InnerTube API keys (claves públicas de los clientes oficiales de YouTube)
-const YT_ANDROID_KEY = 'AIzaSyA8eiZmM1LaS1KkMBDqnFhJzJy9XMuZq9Y'
-const YT_WEB_KEY     = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8'
+// ─── Claves públicas de los clientes oficiales de YouTube ────────
+// Estas claves están hardcodeadas en las apps oficiales de YouTube.
+const YT_KEY_IOS     = 'AIzaSyB-63vPrdThhKuerbB2N19I4TPFU7CEQHQ'
+const YT_KEY_ANDROID = 'AIzaSyA8eiZmM1LaS1KkMBDqnFhJzJy9XMuZq9Y'
+const YT_KEY_WEB     = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8'
 
-// ── Extrae el ID de YouTube de cualquier formato de URL ──────────
+// Instancias públicas de Invidious (alternativas a YouTube que actúan como proxy)
+const INVIDIOUS_INSTANCES = [
+  'https://inv.tux.pizza',
+  'https://invidious.privacydev.net',
+  'https://yt.artemislena.eu',
+  'https://invidious.nerdvpn.de',
+  'https://vid.puffyan.us',
+]
+
+// ─── Helpers ─────────────────────────────────────────────────────
+
 function extractYouTubeId(url: string): string | null {
   const patterns = [
     /(?:youtube\.com\/watch\?v=)([^&\s]+)/,
@@ -30,16 +48,16 @@ function extractYouTubeId(url: string): string | null {
     /(?:youtube\.com\/shorts\/)([^?\s]+)/,
   ]
   for (const pattern of patterns) {
-    const match = url.match(pattern)
-    if (match?.[1]) return match[1]
+    const m = url.match(pattern)
+    if (m?.[1]) return m[1]
   }
   return null
 }
 
-// ── Convierte XML de captions en texto plano ─────────────────────
+/** Convierte XML de captions (formato YouTube) en texto plano */
 function parseXmlToText(xml: string): string | null {
-  const textParts = xml.match(/<text[^>]*>([^<]*)<\/text>/g) ?? []
-  const transcript = textParts
+  const parts = xml.match(/<text[^>]*>([^<]*)<\/text>/g) ?? []
+  const text = parts
     .map((t) =>
       t
         .replace(/<[^>]+>/g, '')
@@ -53,10 +71,24 @@ function parseXmlToText(xml: string): string | null {
     )
     .filter(Boolean)
     .join(' ')
-  return transcript.length > 50 ? transcript : null
+  return text.length > 50 ? text : null
 }
 
-// ── Decodifica escapes unicode en URLs de YouTube ────────────────
+/** Convierte VTT/SRT (formato Invidious) en texto plano */
+function parseVttToText(vtt: string): string | null {
+  const text = vtt
+    .replace(/^WEBVTT[\s\S]*?\n\n/m, '')
+    .replace(/NOTE[\s\S]*?\n\n/gm, '')
+    .replace(/\d{1,2}:\d{2}:\d{2}[.,]\d{3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[.,]\d{3}[^\n]*/g, '')
+    .replace(/^\d+\s*$/gm, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\n+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  return text.length > 50 ? text : null
+}
+
+/** Decodifica escapes unicode en URLs de YouTube */
 function decodeYtUrl(raw: string): string {
   return raw
     .replace(/\\u0026/g, '&')
@@ -65,35 +97,40 @@ function decodeYtUrl(raw: string): string {
     .replace(/\\u003e/gi, '>')
 }
 
-// ── Busca el mejor track de captions en inglés ───────────────────
 type CaptionTrack = { languageCode?: string; kind?: string; baseUrl?: string }
 
 function pickEnglishTrack(tracks: CaptionTrack[]): CaptionTrack | null {
   return (
-    tracks.find((t) => t.languageCode === 'en' && !t.kind) ??   // CC manual
-    tracks.find((t) => t.languageCode === 'en') ??               // CC auto-generated
-    tracks.find((t) => t.languageCode?.startsWith('en')) ??      // en-US, en-GB, etc.
-    tracks[0] ??                                                  // cualquier track
+    tracks.find((t) => t.languageCode === 'en'  && !t.kind) ??
+    tracks.find((t) => t.languageCode === 'en') ??
+    tracks.find((t) => t.languageCode?.startsWith('en')) ??
+    tracks[0] ??
     null
   )
 }
 
-// ── Llama a un endpoint InnerTube y devuelve el transcript ───────
-async function fetchFromInnerTube(
+/** Llama al endpoint InnerTube /player con un cliente dado */
+async function innerTubeRequest(
   videoId: string,
+  apiKey: string,
   clientName: string,
   clientVersion: string,
-  apiKey: string,
-  extraHeaders: Record<string, string> = {},
-  extraClientFields: Record<string, unknown> = {},
+  extraHeaders: Record<string, string>,
+  extraClientFields: Record<string, unknown>,
+  timeoutMs = 12_000,
 ): Promise<string | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
   try {
     const res = await fetch(
       `https://www.youtube.com/youtubei/v1/player?key=${apiKey}&prettyPrint=false`,
       {
         method: 'POST',
+        signal: controller.signal,
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
           ...extraHeaders,
         },
         body: JSON.stringify({
@@ -102,8 +139,8 @@ async function fetchFromInnerTube(
             client: {
               clientName,
               clientVersion,
-              hl:  'en',
-              gl:  'US',
+              hl: 'en',
+              gl: 'US',
               ...extraClientFields,
             },
           },
@@ -117,9 +154,7 @@ async function fetchFromInnerTube(
 
     const data = (await res.json()) as {
       captions?: {
-        playerCaptionsTracklistRenderer?: {
-          captionTracks?: CaptionTrack[]
-        }
+        playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] }
       }
     }
 
@@ -129,181 +164,347 @@ async function fetchFromInnerTube(
     const track = pickEnglishTrack(tracks)
     if (!track?.baseUrl) return null
 
-    const captionUrl = decodeYtUrl(track.baseUrl)
-    const captionRes = await fetch(captionUrl)
+    const captionRes = await fetch(decodeYtUrl(track.baseUrl), {
+      signal: controller.signal,
+    })
     if (!captionRes.ok) return null
 
     return parseXmlToText(await captionRes.text())
   } catch {
     return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 
-// ── Estrategia 3: timedtext API directo ──────────────────────────
-async function fetchFromTimedtext(videoId: string): Promise<string | null> {
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 1 — InnerTube IOS
+// yt-dlp cambió de ANDROID a IOS en 2024. Clave específica de iOS.
+// No tiene bot-detection de browser.
+// ════════════════════════════════════════════════════════════════
+async function strategy1_ios(videoId: string): Promise<string | null> {
+  return innerTubeRequest(
+    videoId,
+    YT_KEY_IOS,
+    'IOS',
+    '17.33.2',
+    {
+      'User-Agent':              'com.google.ios.youtube/17.33.2 (iPhone14,3; U; CPU iOS 15_6 like Mac OS X)',
+      'X-YouTube-Client-Name':   '5',
+      'X-YouTube-Client-Version': '17.33.2',
+    },
+    {
+      deviceModel: 'iPhone14,3',
+      osVersion:   '15.6.0.19G71',
+      osName:      'iPhone',
+    },
+  )
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 2 — InnerTube ANDROID (versión 19.44.33)
+// Versión más nueva que ZIP 30 (19.09.37 → 19.44.33).
+// ════════════════════════════════════════════════════════════════
+async function strategy2_android(videoId: string): Promise<string | null> {
+  return innerTubeRequest(
+    videoId,
+    YT_KEY_ANDROID,
+    'ANDROID',
+    '19.44.33',
+    {
+      'User-Agent':              'com.google.android.youtube/19.44.33 (Linux; U; Android 11) gzip',
+      'X-YouTube-Client-Name':   '3',
+      'X-YouTube-Client-Version': '19.44.33',
+    },
+    {
+      androidSdkVersion: 30,
+      osName:            'Android',
+      osVersion:         '11',
+    },
+  )
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 3 — InnerTube MWEB (Mobile Web)
+// Perfil completamente diferente al WEB bloqueado.
+// ════════════════════════════════════════════════════════════════
+async function strategy3_mweb(videoId: string): Promise<string | null> {
+  return innerTubeRequest(
+    videoId,
+    YT_KEY_WEB,
+    'MWEB',
+    '2.20231121.03.00',
+    {
+      'User-Agent':              'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1',
+      'X-YouTube-Client-Name':   '2',
+      'X-YouTube-Client-Version': '2.20231121.03.00',
+      'Origin':                  'https://www.youtube.com',
+      'Referer':                 `https://www.youtube.com/watch?v=${videoId}`,
+    },
+    {
+      browserName:    'Safari',
+      browserVersion: '17.2',
+      osName:         'iPhone',
+      osVersion:      '17.2.0',
+      platform:       'MOBILE',
+    },
+  )
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 4 — Invidious API (proxy open-source de YouTube)
+// Invidious corre en servidores propios fuera de AWS.
+// Maneja el bot-detection internamente. Expone captions en VTT.
+// ════════════════════════════════════════════════════════════════
+async function strategy4_invidious(videoId: string): Promise<string | null> {
+  for (const instance of INVIDIOUS_INSTANCES) {
+    try {
+      const ctrl = new AbortController()
+      const t1   = setTimeout(() => ctrl.abort(), 10_000)
+
+      const listRes = await fetch(`${instance}/api/v1/captions/${videoId}`, {
+        signal: ctrl.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; LangTracker/1.0)',
+          Accept: 'application/json',
+        },
+      })
+      clearTimeout(t1)
+
+      if (!listRes.ok) continue
+
+      type InvCaption = { label: string; language_code: string; url: string }
+      const data = (await listRes.json()) as { captions?: InvCaption[] }
+      const caps  = data.captions ?? []
+
+      const track =
+        caps.find((c) => c.language_code === 'en' && !c.label.toLowerCase().includes('auto')) ??
+        caps.find((c) => c.language_code === 'en') ??
+        caps.find((c) => c.language_code?.startsWith('en')) ??
+        caps[0]
+
+      if (!track?.url) continue
+
+      const vttUrl = track.url.startsWith('http') ? track.url : `${instance}${track.url}`
+
+      const ctrl2 = new AbortController()
+      const t2    = setTimeout(() => ctrl2.abort(), 12_000)
+      const vttRes = await fetch(vttUrl, {
+        signal: ctrl2.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LangTracker/1.0)' },
+      })
+      clearTimeout(t2)
+
+      if (!vttRes.ok) continue
+      const parsed = parseVttToText(await vttRes.text())
+      if (parsed) return parsed
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 5 — timedtext API directo
+// API pública de YouTube para subtítulos CC manuales.
+// No requiere InnerTube. Intenta múltiples idiomas y formatos.
+// ════════════════════════════════════════════════════════════════
+async function strategy5_timedtext(videoId: string): Promise<string | null> {
+  const baseHeaders = {
+    'User-Agent':      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Accept-Language': 'en-US,en;q=0.9',
+    Referer:           `https://www.youtube.com/watch?v=${videoId}`,
+  }
+
+  // Intentar obtener la lista de tracks primero
   try {
-    // Primero obtener la lista de tracks disponibles
     const listRes = await fetch(
       `https://www.youtube.com/api/timedtext?v=${videoId}&type=list`,
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        },
-      },
+      { headers: baseHeaders },
     )
-    if (!listRes.ok) return null
-    const listXml = await listRes.text()
+    if (listRes.ok) {
+      const listXml   = await listRes.text()
+      const langMatches = [...listXml.matchAll(/lang_code="([^"]+)"/g)]
+      const langs     = langMatches.map((m) => m[1] ?? '').filter(Boolean)
+      const preferred =
+        langs.find((l) => l === 'en') ??
+        langs.find((l) => l.startsWith('en')) ??
+        langs[0]
 
-    // Buscar track en inglés (manual o auto)
-    const trackMatch =
-      listXml.match(/lang_code="en"[^/]*/i) ??
-      listXml.match(/lang_code="en-[A-Z]+"[^/]*/i)
-
-    const langCode = trackMatch
-      ? (trackMatch[0].match(/lang_code="([^"]+)"/i)?.[1] ?? 'en')
-      : 'en'
-
-    // Intentar obtener el transcript en ese idioma
-    const captionRes = await fetch(
-      `https://www.youtube.com/api/timedtext?v=${videoId}&lang=${langCode}&fmt=srv3`,
-      {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        },
-      },
-    )
-    if (!captionRes.ok) return null
-    const xml = await captionRes.text()
-    if (!xml.includes('<text')) return null
-    return parseXmlToText(xml)
-  } catch {
-    return null
-  }
-}
-
-// ── Estrategia 4: HTML scraping → ytInitialPlayerResponse ────────
-async function fetchFromHtmlScraping(videoId: string): Promise<string | null> {
-  try {
-    const pageRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-      headers: {
-        'User-Agent':      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        'Accept':          'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'Cache-Control':   'no-cache',
-        'Sec-Fetch-Dest':  'document',
-        'Sec-Fetch-Mode':  'navigate',
-        'Sec-Fetch-Site':  'none',
-      },
-    })
-    if (!pageRes.ok) return null
-    const html = await pageRes.text()
-
-    // Extraer ytInitialPlayerResponse del script inline
-    const scriptPatterns = [
-      /var ytInitialPlayerResponse\s*=\s*(\{.+?\});\s*(?:var |<\/script>)/s,
-      /ytInitialPlayerResponse\s*=\s*(\{.+?\});\s*(?:var |window\[)/s,
-    ]
-
-    let playerJson: string | null = null
-    for (const pattern of scriptPatterns) {
-      const m = html.match(pattern)
-      if (m?.[1]) { playerJson = m[1]; break }
-    }
-
-    // Fallback: buscar captionTracks directamente
-    if (!playerJson) {
-      const trackPatterns = [
-        /"captionTracks":(\[.*?\]),"audioTracks"/s,
-        /"captionTracks":(\[.*?\]),"translationLanguages"/s,
-      ]
-      for (const p of trackPatterns) {
-        const m = html.match(p)
-        if (m?.[1]) {
+      if (preferred) {
+        for (const fmt of ['srv3', 'json3', 'vtt'] as const) {
           try {
-            const tracks = JSON.parse(m[1]) as CaptionTrack[]
-            const track  = pickEnglishTrack(tracks)
-            if (!track?.baseUrl) return null
-            const captionRes = await fetch(decodeYtUrl(track.baseUrl))
-            if (!captionRes.ok) return null
-            return parseXmlToText(await captionRes.text())
-          } catch { return null }
-        }
-      }
-      return null
-    }
+            const r = await fetch(
+              `https://www.youtube.com/api/timedtext?v=${videoId}&lang=${preferred}&fmt=${fmt}`,
+              { headers: baseHeaders },
+            )
+            if (!r.ok) continue
+            const body = await r.text()
+            if (!body || body.length < 50) continue
 
-    // Parsear el JSON completo del player
-    let playerData: {
-      captions?: {
-        playerCaptionsTracklistRenderer?: {
-          captionTracks?: CaptionTrack[]
+            if (fmt === 'srv3') {
+              const p = parseXmlToText(body)
+              if (p) return p
+            } else if (fmt === 'json3') {
+              try {
+                const j = JSON.parse(body) as {
+                  events?: Array<{ segs?: Array<{ utf8?: string }> }>
+                }
+                const t = (j.events ?? [])
+                  .flatMap((e) => e.segs ?? [])
+                  .map((s) => s.utf8 ?? '')
+                  .join('')
+                  .replace(/\n/g, ' ')
+                  .trim()
+                if (t.length > 50) return t
+              } catch { /* continuar */ }
+            } else {
+              const p = parseVttToText(body)
+              if (p) return p
+            }
+          } catch { /* continuar */ }
         }
       }
     }
+  } catch { /* continuar */ }
+
+  // Fallback: intentar URLs directas sin lista
+  for (const params of [
+    `v=${videoId}&lang=en&fmt=srv3`,
+    `v=${videoId}&lang=en-US&fmt=srv3`,
+    `v=${videoId}&lang=en&kind=asr&fmt=srv3`,
+    `v=${videoId}&lang=en&fmt=vtt`,
+  ]) {
     try {
-      playerData = JSON.parse(playerJson) as typeof playerData
+      const r = await fetch(
+        `https://www.youtube.com/api/timedtext?${params}`,
+        { headers: baseHeaders },
+      )
+      if (!r.ok) continue
+      const body = await r.text()
+      if (!body || body.length < 50) continue
+      const parsed = body.includes('<text') ? parseXmlToText(body) : parseVttToText(body)
+      if (parsed) return parsed
+    } catch { /* continuar */ }
+  }
+
+  return null
+}
+
+// ════════════════════════════════════════════════════════════════
+// ESTRATEGIA 6 — youtubei.js (InnerTube completo con po_token)
+// La implementación más completa del protocolo InnerTube.
+// Maneja VISITOR_DATA, po_token y sesión interna automáticamente.
+// Se importa dinámicamente para evitar problemas de ESM en Next.js.
+// ════════════════════════════════════════════════════════════════
+async function strategy6_youtubeijs(videoId: string): Promise<string | null> {
+  try {
+    // Import dinámico — evita conflictos ESM/CJS en el bundle de Next.js
+    const { Innertube } = await import('youtubei.js')
+
+    const yt = await Innertube.create({
+      lang:             'en',
+      location:         'US',
+      retrieve_player:  false,
+    })
+
+    const info = await yt.getInfo(videoId)
+
+    // Intentar transcript estructurado primero
+    try {
+      const transcriptPanel = await info.getTranscript()
+      const segments =
+        (transcriptPanel as unknown as {
+          transcript?: {
+            content?: {
+              body?: {
+                initial_segments?: Array<{
+                  snippet?: { runs?: Array<{ text?: string }> }
+                }>
+              }
+            }
+          }
+        }).transcript?.content?.body?.initial_segments ?? []
+
+      const text = segments
+        .map((seg) => seg.snippet?.runs?.map((r) => r.text ?? '').join('') ?? '')
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+
+      if (text.length > 50) return text
     } catch {
-      return null
+      /* si getTranscript falla intentamos vía captions */
     }
 
-    const tracks = playerData.captions?.playerCaptionsTracklistRenderer?.captionTracks
-    if (!Array.isArray(tracks) || tracks.length === 0) return null
+    // Fallback: usar caption tracks del playerData
+    const captionTracks = (info as unknown as {
+      captions?: {
+        caption_tracks?: Array<{
+          language_code?: string
+          kind?: string
+          base_url?: string
+        }>
+      }
+    }).captions?.caption_tracks
 
-    const track = pickEnglishTrack(tracks)
-    if (!track?.baseUrl) return null
+    if (!captionTracks || captionTracks.length === 0) return null
 
-    const captionRes = await fetch(decodeYtUrl(track.baseUrl))
-    if (!captionRes.ok) return null
-    return parseXmlToText(await captionRes.text())
-  } catch {
+    const track =
+      captionTracks.find((t) => t.language_code === 'en' && !t.kind) ??
+      captionTracks.find((t) => t.language_code === 'en') ??
+      captionTracks.find((t) => t.language_code?.startsWith('en')) ??
+      captionTracks[0]
+
+    if (!track?.base_url) return null
+
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 10_000)
+    try {
+      const res = await fetch(decodeYtUrl(track.base_url), { signal: ctrl.signal })
+      if (!res.ok) return null
+      return parseXmlToText(await res.text())
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch (err) {
+    console.error('[strategy6_youtubeijs]', err)
     return null
   }
 }
 
-// ── Orquestador principal: 4 estrategias en cascada ─────────────
+// ════════════════════════════════════════════════════════════════
+// ORQUESTADOR — 6 estrategias en cascada con logging
+// ════════════════════════════════════════════════════════════════
 async function fetchTranscript(videoId: string): Promise<string | null> {
+  const strategies = [
+    { name: 'IOS InnerTube',     fn: () => strategy1_ios(videoId) },
+    { name: 'ANDROID InnerTube', fn: () => strategy2_android(videoId) },
+    { name: 'MWEB InnerTube',    fn: () => strategy3_mweb(videoId) },
+    { name: 'Invidious API',     fn: () => strategy4_invidious(videoId) },
+    { name: 'timedtext directo', fn: () => strategy5_timedtext(videoId) },
+    { name: 'youtubei.js',       fn: () => strategy6_youtubeijs(videoId) },
+  ]
 
-  // ── Estrategia 1: InnerTube ANDROID ─────────────────────────────
-  // El cliente Android de YouTube bypasea el bot-detection de browser.
-  // YouTube no aplica las mismas restricciones a peticiones de la app oficial.
-  const androidResult = await fetchFromInnerTube(
-    videoId,
-    'ANDROID',
-    '19.09.37',
-    YT_ANDROID_KEY,
-    {
-      'User-Agent':              'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip',
-      'X-YouTube-Client-Name':   '3',
-      'X-YouTube-Client-Version': '19.09.37',
-    },
-    { androidSdkVersion: 30 },
-  )
-  if (androidResult) return androidResult
+  for (const { name, fn } of strategies) {
+    try {
+      const result = await fn()
+      if (result) {
+        console.log(`[fetchTranscript] OK ${name} → ${result.length} chars`)
+        return result
+      }
+      console.log(`[fetchTranscript] -- ${name} → sin resultado`)
+    } catch (err) {
+      console.error(`[fetchTranscript] ERR ${name} →`, err)
+    }
+  }
 
-  // ── Estrategia 2: InnerTube TV Embedded ─────────────────────────
-  // Smart TV client — también menos restrictivo que WEB desde servidores
-  const tvResult = await fetchFromInnerTube(
-    videoId,
-    'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-    '2.0',
-    YT_WEB_KEY,
-    {
-      'User-Agent': 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/6.0 TV Safari/538.1',
-      'Origin':     'https://www.youtube.com',
-    },
-    {},
-  )
-  if (tvResult) return tvResult
-
-  // ── Estrategia 3: timedtext API directo ─────────────────────────
-  const timedtextResult = await fetchFromTimedtext(videoId)
-  if (timedtextResult) return timedtextResult
-
-  // ── Estrategia 4: HTML scraping con UA real de Chrome ───────────
-  return fetchFromHtmlScraping(videoId)
+  console.warn(`[fetchTranscript] Todas las estrategias fallaron para ${videoId}`)
+  return null
 }
 
-// ── Llama a Groq para analizar el transcript ─────────────────────
+// ─── Llama a Groq para analizar el transcript ────────────────────
 async function analyzeWithAI(transcript: string, groqKey: string) {
   const systemPrompt = `You are an English language learning assistant.
 Analyze this video transcript and extract educational data in JSON format.
@@ -358,18 +559,17 @@ ${transcript.slice(0, 6000)}`
   })
 
   if (!res.ok) throw new Error(`Groq error: ${await res.text()}`)
-  const data = await res.json()
-  const content = (data.choices?.[0]?.message?.content as string) ?? '{}'
-
-  // Limpiar posible markdown code block
-  const clean = content.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim()
+  const data    = await res.json()
+  const content = (data.choices?.[0]?.message?.content as string | undefined) ?? '{}'
+  const clean   = content.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim()
   return JSON.parse(clean)
 }
 
+// ─── POST handler ─────────────────────────────────────────────────
 export async function POST(req: NextRequest) {
-  // ── Auth ───────────────────────────────────────────────────────
+  // Auth
   const cookieStore = cookies()
-  const supabase = createServerClient(
+  const supabase    = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     { cookies: { get: (n: string) => cookieStore.get(n)?.value } },
@@ -380,9 +580,9 @@ export async function POST(req: NextRequest) {
   }
   const userId = session.user.id
 
-  // ── Body ───────────────────────────────────────────────────────
+  // Body
   const body = await req.json().catch(() => ({})) as { url?: string }
-  const url = body.url?.trim()
+  const url  = body.url?.trim()
   if (!url) {
     return NextResponse.json({ error: 'El campo url es requerido' }, { status: 400 })
   }
@@ -397,7 +597,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'GROQ_API_KEY no configurada en Vercel' }, { status: 503 })
   }
 
-  // ── Crear registro en estado processing ───────────────────────
+  // Crear registro en estado processing
   const [newVideo] = await db
     .insert(english.videos)
     .values({
@@ -414,21 +614,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Error al crear el registro del video' }, { status: 500 })
   }
 
-  // ── Obtener transcript ─────────────────────────────────────────
+  // ── Intentar obtener transcript con las 5 estrategias ───────────
   const transcript = await fetchTranscript(youtubeId)
 
   if (!transcript) {
-    // Guardar como pendiente automáticamente
     await db.insert(english.pendingFeatures).values({
       userId,
       title:       `Video sin subtítulos: ${url}`,
-      description: 'Este video no tiene subtítulos CC disponibles o no fue posible extraerlos.',
+      description: 'No fue posible extraer los subtítulos con las 6 estrategias disponibles.',
       context:     'import-video',
       status:      'pending',
       priority:    1,
     })
-
-    // Marcar el video como error
     await db
       .update(english.videos)
       .set({ status: 'error', errorMessage: 'Sin subtítulos disponibles. Guardado en Pendientes.' })
@@ -437,7 +634,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         error:   'Este video no tiene subtítulos disponibles.',
-        detail:  'La función de importar videos sin CC está en desarrollo. El video fue guardado en la lista de Pendientes para cuando esté disponible.',
+        detail:  'Se intentaron 6 métodos distintos de extracción (incluyendo youtubei.js). El video fue guardado en la lista de Pendientes.',
         videoId: newVideo.id,
         pending: true,
       },
@@ -445,7 +642,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // ── Analizar con IA ────────────────────────────────────────────
+  // ── Analizar con IA ─────────────────────────────────────────────
   let aiData: {
     title?: string
     category?: string
@@ -464,7 +661,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Error al analizar el video con IA' }, { status: 500 })
   }
 
-  // ── Actualizar video con datos extraídos ───────────────────────
+  // ── Guardar en DB ───────────────────────────────────────────────
   await db
     .update(english.videos)
     .set({
@@ -476,7 +673,6 @@ export async function POST(req: NextRequest) {
     })
     .where(eq(english.videos.id, newVideo.id))
 
-  // ── Guardar verbos ─────────────────────────────────────────────
   if (aiData.verbs && aiData.verbs.length > 0) {
     await db.insert(english.videoVerbs).values(
       aiData.verbs.map((v) => ({
@@ -489,7 +685,6 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  // ── Guardar frases ─────────────────────────────────────────────
   if (aiData.sentences && aiData.sentences.length > 0) {
     await db.insert(english.videoSentences).values(
       aiData.sentences.map((s) => ({

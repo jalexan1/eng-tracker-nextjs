@@ -494,14 +494,14 @@ export const verbTenseEnum = englishSchema.enum('verb_tense', [
 /**
  * english.lexiscan_pages
  * Página de libro escaneada / cargada por el usuario.
- * OCR realizado con Gemini Vision.
+ * OCR realizado en el navegador (browser-side).
  */
 export const lexiscanPages = englishSchema.table('lexiscan_pages', {
   id:           uuid('id').primaryKey().defaultRandom(),
   userId:       uuid('user_id').notNull(),
   title:        text('title'),                       // nombre dado por el usuario
   imageUrl:     text('image_url'),                   // URL en Supabase Storage
-  rawText:      text('raw_text'),                    // texto extraído por OCR (Gemini)
+  rawText:      text('raw_text'),                    // texto extraído por OCR (última versión)
   pageNumber:   integer('page_number'),              // número de página del libro (opcional)
   bookName:     text('book_name'),                   // nombre del libro (opcional)
   status:       lexiscanPageStatusEnum('status').default('processing'),
@@ -587,6 +587,26 @@ export const lexiscanEvaluationQuestions = englishSchema.table('lexiscan_evaluat
   evalIdx: index('english_lexiscan_eval_q_idx').on(t.evaluationId),
 }))
 
+/**
+ * english.lexiscan_text_versions
+ * Historial de versiones del texto extraído de una página LexiScan.
+ * - version 1: texto guardado manualmente (primera vez)
+ * - version 2+: texto ajustado con IA
+ * Siempre se trabaja con la última versión.
+ */
+export const lexiscanTextVersions = englishSchema.table('lexiscan_text_versions', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  pageId:      uuid('page_id').notNull(),
+  version:     integer('version').notNull(),
+  text:        text('text').notNull(),
+  corrections: text('corrections'),              // descripción de correcciones (solo para versiones IA)
+  source:      text('source').notNull().default('manual'), // 'manual' | 'ai_adjusted'
+  createdAt:   timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  pageIdx: index('english_lexiscan_text_ver_page_idx').on(t.pageId),
+  uniq:    uniqueIndex('english_lexiscan_text_ver_uniq').on(t.pageId, t.version),
+}))
+
 // ── TypeScript types (LexiScan) ────────────────────────────────
 export type LexiscanPage              = typeof lexiscanPages.$inferSelect
 export type NewLexiscanPage           = typeof lexiscanPages.$inferInsert
@@ -598,3 +618,5 @@ export type LexiscanEvaluation        = typeof lexiscanEvaluations.$inferSelect
 export type NewLexiscanEvaluation     = typeof lexiscanEvaluations.$inferInsert
 export type LexiscanEvaluationQuestion    = typeof lexiscanEvaluationQuestions.$inferSelect
 export type NewLexiscanEvaluationQuestion = typeof lexiscanEvaluationQuestions.$inferInsert
+export type LexiscanTextVersion           = typeof lexiscanTextVersions.$inferSelect
+export type NewLexiscanTextVersion        = typeof lexiscanTextVersions.$inferInsert

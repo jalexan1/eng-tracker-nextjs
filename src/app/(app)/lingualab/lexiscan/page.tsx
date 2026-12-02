@@ -37,7 +37,7 @@ export default async function LexiscanPage() {
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           {[
             { step: '1', icon: '📸', label: 'Carga la imagen', desc: 'Fotografía una página de tu libro de inglés' },
-            { step: '2', icon: '🔍', label: 'OCR con Gemini', desc: 'Gemini Vision extrae el texto de la imagen' },
+            { step: '2', icon: '🔍', label: 'Extracción de texto', desc: 'Se extrae el texto de la imagen automáticamente' },
             { step: '3', icon: '📚', label: 'Análisis lingüístico', desc: 'Se extraen verbos (4 tiempos) y frases clave' },
             { step: '4', icon: '📝', label: 'Crear Evaluación', desc: 'Genera un quiz automático con el contenido' },
           ].map((item) => (

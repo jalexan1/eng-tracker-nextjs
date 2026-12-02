@@ -80,6 +80,7 @@ export const schema = {
   enLexiscanSentences:           englishTables.lexiscanSentences,
   enLexiscanEvaluations:         englishTables.lexiscanEvaluations,
   enLexiscanEvaluationQuestions: englishTables.lexiscanEvaluationQuestions,
+  enLexiscanTextVersions:        englishTables.lexiscanTextVersions,
 
   // languages.*
   vocabularyBank:    languagesTables.vocabularyBank,

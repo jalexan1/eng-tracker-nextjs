@@ -26,18 +26,11 @@ interface AiQuestion {
 export async function POST(req: NextRequest) {
   try {
     // ── Auth ───────────────────────────────────────────────────
-    const cookieStore = await cookies()
+    const cookieStore = cookies()
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll: () => cookieStore.getAll(),
-          setAll: (cs) => cs.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
-          ),
-        },
-      }
+      { cookies: { get: (n: string) => cookieStore.get(n)?.value } }
     )
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
@@ -167,7 +160,7 @@ Respond ONLY with valid JSON array:
     }
 
     // ── Save evaluation to DB ──────────────────────────────────
-    const [evaluation] = await db
+    const inserted = await db
       .insert(english.lexiscanEvaluations)
       .values({
         userId:         user.id,
@@ -177,10 +170,15 @@ Respond ONLY with valid JSON array:
       })
       .returning({ id: english.lexiscanEvaluations.id })
 
+    const evaluationId = inserted[0]?.id
+    if (!evaluationId) {
+      return NextResponse.json({ error: 'Error al crear evaluación' }, { status: 500 })
+    }
+
     // ── Save questions ─────────────────────────────────────────
     await db.insert(english.lexiscanEvaluationQuestions).values(
       questions.map((q) => ({
-        evaluationId:   evaluation.id,
+        evaluationId,
         questionNumber: q.questionNumber,
         questionType:   q.questionType,
         questionText:   q.questionText,
@@ -189,7 +187,7 @@ Respond ONLY with valid JSON array:
       }))
     )
 
-    return NextResponse.json({ evaluationId: evaluation.id })
+    return NextResponse.json({ evaluationId })
 
   } catch (err) {
     console.error('[eval] Error:', err)

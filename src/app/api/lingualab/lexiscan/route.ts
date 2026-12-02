@@ -4,6 +4,9 @@ import { cookies } from 'next/headers'
 import { db, english } from '@lib/db'
 import { eq } from 'drizzle-orm'
 
+// ── Vercel Function timeout — 60s (requiere plan Pro; en Hobby el máx es 10s) ──
+export const maxDuration = 60
+
 // ── POST /api/lingualab/lexiscan ────────────────────────────────────────────
 // Recibe una imagen, hace OCR con Gemini Vision y extrae verbos + frases.
 export async function POST(req: NextRequest) {
@@ -38,6 +41,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'La imagen no puede superar 10MB' }, { status: 400 })
     }
 
+    // ── Verificar API key ANTES de crear el registro en BD ────────────────
+    const GEMINI_API_KEY = process.env.GEMINI_API_KEY
+    if (!GEMINI_API_KEY) {
+      console.error('[LexiScan] GEMINI_API_KEY no está configurada en las variables de entorno de Vercel')
+      return NextResponse.json({ error: 'GEMINI_API_KEY no configurada en el servidor' }, { status: 500 })
+    }
+
     // ── Crear registro en DB (estado: processing) ─────────────────────────
     const [pageRecord] = await db
       .insert(english.lexiscanPages)
@@ -59,14 +69,7 @@ export async function POST(req: NextRequest) {
     const base64Image = Buffer.from(imageBytes).toString('base64')
     const mimeType    = imageFile.type as 'image/jpeg' | 'image/png' | 'image/webp'
 
-    const GEMINI_API_KEY = process.env.GEMINI_API_KEY
-    if (!GEMINI_API_KEY) {
-      await db
-        .update(english.lexiscanPages)
-        .set({ status: 'error', errorMessage: 'GEMINI_API_KEY no configurada' })
-        .where(eq(english.lexiscanPages.id, pageRecord.id))
-      return NextResponse.json({ error: 'GEMINI_API_KEY no configurada en el servidor' }, { status: 500 })
-    }
+    console.log(`[LexiScan] Llamando a Gemini Vision. Imagen: ${imageFile.name} (${(imageFile.size / 1024).toFixed(1)} KB), MIME: ${mimeType}`)
 
     // ── Llamar a Gemini Vision (gemini-2.0-flash) ─────────────────────────
     const geminiPrompt = `You are an expert English language teacher and linguist.
@@ -98,37 +101,62 @@ Respond ONLY with this exact JSON (no markdown, no extra text):
   ]
 }`
 
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { inlineData: { mimeType, data: base64Image } },
-              { text: geminiPrompt },
-            ],
-          }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
-        }),
-      }
-    )
+    let geminiRes: Response
+    try {
+      geminiRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // Timeout: 55s (da margen antes del límite de Vercel)
+          signal: AbortSignal.timeout(55000),
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { inlineData: { mimeType, data: base64Image } },
+                { text: geminiPrompt },
+              ],
+            }],
+            generationConfig: { temperature: 0.1, maxOutputTokens: 4096 },
+          }),
+        }
+      )
+    } catch (fetchErr) {
+      // Timeout o error de red al llamar a Gemini
+      const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr)
+      console.error('[LexiScan] Error de red al llamar a Gemini:', msg)
+      await db
+        .update(english.lexiscanPages)
+        .set({ status: 'error', errorMessage: `Timeout o error de red: ${msg}`, updatedAt: new Date() })
+        .where(eq(english.lexiscanPages.id, pageRecord.id))
+      return NextResponse.json(
+        { error: `Error de conexión con Gemini: ${msg}` },
+        { status: 502 }
+      )
+    }
 
     if (!geminiRes.ok) {
       const errText = await geminiRes.text()
-      console.error('[LexiScan] Gemini API error:', errText)
+      console.error(`[LexiScan] Gemini API error HTTP ${geminiRes.status}:`, errText)
       await db
         .update(english.lexiscanPages)
-        .set({ status: 'error', errorMessage: `Gemini ${geminiRes.status}: ${errText.slice(0, 200)}` })
+        .set({
+          status: 'error',
+          errorMessage: `Gemini HTTP ${geminiRes.status}: ${errText.slice(0, 200)}`,
+          updatedAt: new Date(),
+        })
         .where(eq(english.lexiscanPages.id, pageRecord.id))
-      return NextResponse.json({ error: 'Error al llamar a Gemini Vision' }, { status: 502 })
+      return NextResponse.json(
+        { error: `Error Gemini (HTTP ${geminiRes.status}): ${errText.slice(0, 150)}` },
+        { status: 502 }
+      )
     }
 
     const geminiData = await geminiRes.json() as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
     }
     const rawText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+    console.log(`[LexiScan] Gemini respondió OK. Texto extraído: ${rawText.length} chars`)
 
     // ── Parsear respuesta JSON de Gemini ──────────────────────────────────
     type GeminiParsed = {
@@ -182,6 +210,8 @@ Respond ONLY with this exact JSON (no markdown, no extra text):
         }))
       )
     }
+
+    console.log(`[LexiScan] Éxito. pageId=${pageRecord.id} | verbos=${parsed.verbs.length} | frases=${parsed.sentences.length}`)
 
     return NextResponse.json({
       pageId:    pageRecord.id,

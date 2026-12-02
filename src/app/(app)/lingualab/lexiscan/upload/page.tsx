@@ -159,7 +159,7 @@ export default function LexiscanUploadPage() {
         {/* Acciones */}
         <div className="flex gap-3">
           <button
-            onClick={() => router.push(`/api/lingualab/lexiscan/${result.pageId}/eval`)}
+            onClick={() => router.push('/lingualab/lexiscan')}
             className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm rounded-lg transition-colors"
           >
             📝 Crear Evaluación

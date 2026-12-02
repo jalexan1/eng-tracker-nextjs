@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { db, shared } from '@lib/db'
-import { eq, and } from 'drizzle-orm'
 
 // ── GET /api/sistema/permisos ─────────────────────────────────────────────────
 // Devuelve todos los permisos de roles × módulos.
@@ -27,7 +26,7 @@ export async function GET(_req: NextRequest) {
 
 // ── POST /api/sistema/permisos ────────────────────────────────────────────────
 // Guarda una matriz completa de permisos.
-// Body: { perms: Array<{ roleId: number; moduleKey: string; hasAccess: boolean }> }
+// Body: { perms: Array<{ roleId: string; moduleKey: string; hasAccess: boolean }> }
 export async function POST(req: NextRequest) {
   const cookieStore = cookies()
   const supabase = createServerClient(
@@ -39,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
 
   const body = await req.json() as {
-    perms?: Array<{ roleId: number; moduleKey: string; hasAccess: boolean }>
+    perms?: Array<{ roleId: string; moduleKey: string; hasAccess: boolean }>
   }
 
   if (!Array.isArray(body.perms) || body.perms.length === 0) {

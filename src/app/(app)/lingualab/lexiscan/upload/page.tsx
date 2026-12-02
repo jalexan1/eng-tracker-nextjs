@@ -1,24 +1,70 @@
 'use client'
 
-import { useState, useRef, useCallback } from 'react'
+// ── LexiScan — Cargar Página ──────────────────────────────────────────────
+// OCR en el NAVEGADOR con Tesseract.js (CDN) — igual que la app de picking.
+// El servidor solo recibe el texto ya extraído y llama a Groq para análisis.
+// ─────────────────────────────────────────────────────────────────────────
+
+import { useState, useRef, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 
+// ── Tesseract.js — carga dinámica desde CDN (igual que pdfOcrService.js) ──
+const TESSERACT_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'
+
+function cargarTesseract(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') { reject(new Error('Solo navegador')); return }
+    if ((window as unknown as Record<string, unknown>).Tesseract) { resolve(); return }
+    const existing = document.querySelector(`script[src="${TESSERACT_CDN}"]`)
+    if (existing) { existing.addEventListener('load', () => resolve()); return }
+    const s = document.createElement('script')
+    s.src = TESSERACT_CDN
+    s.onload  = () => resolve()
+    s.onerror = () => reject(new Error('No se pudo cargar Tesseract.js desde CDN'))
+    document.head.appendChild(s)
+  })
+}
+
+async function ocr(imageDataUrl: string, onProgreso: (p: number) => void): Promise<string> {
+  await cargarTesseract()
+  const T = (window as unknown as Record<string, unknown>).Tesseract as {
+    createWorker: (lang: string) => Promise<{
+      recognize: (img: string) => Promise<{ data: { text: string } }>
+      terminate:  () => Promise<void>
+    }>
+  }
+  const worker = await T.createWorker('eng')
+  // Tesseract v5 no expone logger en createWorker — simulamos progreso con timer
+  let p = 0
+  const timer = setInterval(() => { p = Math.min(p + 8, 90); onProgreso(p) }, 600)
+  const { data: { text } } = await worker.recognize(imageDataUrl)
+  clearInterval(timer)
+  onProgreso(100)
+  await worker.terminate()
+  return text.trim()
+}
+
+// ── Tipos ─────────────────────────────────────────────────────────────────
+type Verbo = { base: string; pastSimple: string; pastParticiple: string; presentParticiple: string; translationEs: string }
+type Frase  = { en: string; es: string; difficulty: string }
+type Result = { pageId: string; text: string; verbs: Verbo[]; sentences: Frase[] }
+
 export default function LexiscanUploadPage() {
-  const router = useRouter()
+  const router       = useRouter()
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [preview, setPreview] = useState<string | null>(null)
-  const [file, setFile] = useState<File | null>(null)
-  const [title, setTitle] = useState('')
-  const [bookName, setBookName] = useState('')
+
+  const [preview,    setPreview]    = useState<string | null>(null)
+  const [file,       setFile]       = useState<File | null>(null)
+  const [title,      setTitle]      = useState('')
+  const [bookName,   setBookName]   = useState('')
   const [pageNumber, setPageNumber] = useState('')
-  const [status, setStatus] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle')
-  const [result, setResult] = useState<{
-    text: string
-    verbs: Array<{ base: string; pastSimple: string; pastParticiple: string; presentParticiple: string; translationEs: string }>
-    sentences: Array<{ en: string; es: string; difficulty: string }>
-    pageId: string
-  } | null>(null)
-  const [errorMsg, setErrorMsg] = useState('')
+  const [status,     setStatus]     = useState<'idle' | 'ocr' | 'analizando' | 'done' | 'error'>('idle')
+  const [ocrPct,     setOcrPct]     = useState(0)
+  const [result,     setResult]     = useState<Result | null>(null)
+  const [errorMsg,   setErrorMsg]   = useState('')
+
+  // Precarga Tesseract en cuanto carga la página (evita espera al procesar)
+  useEffect(() => { cargarTesseract().catch(() => null) }, [])
 
   const handleFileChange = useCallback((selectedFile: File | null) => {
     if (!selectedFile) return
@@ -26,60 +72,70 @@ export default function LexiscanUploadPage() {
     const reader = new FileReader()
     reader.onload = (e) => setPreview(e.target?.result as string)
     reader.readAsDataURL(selectedFile)
+    setStatus('idle')
+    setErrorMsg('')
+    setResult(null)
   }, [])
 
   const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     const dropped = e.dataTransfer.files[0]
-    if (dropped && dropped.type.startsWith('image/')) {
-      handleFileChange(dropped)
-    }
+    if (dropped?.type.startsWith('image/')) handleFileChange(dropped)
   }, [handleFileChange])
 
   const handleSubmit = async () => {
-    if (!file) return
-    setStatus('uploading')
+    if (!file || !preview) return
     setErrorMsg('')
+    setOcrPct(0)
 
+    // ── Paso 1: OCR en el navegador (Tesseract.js CDN) ──────────────────
+    setStatus('ocr')
+    let textoOcr = ''
+    try {
+      textoOcr = await ocr(preview, setOcrPct)
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error en OCR')
+      setStatus('error')
+      return
+    }
+
+    if (!textoOcr) {
+      setErrorMsg('El OCR no pudo extraer texto de la imagen. Intenta con una foto más nítida.')
+      setStatus('error')
+      return
+    }
+
+    // ── Paso 2: Enviar TEXTO al servidor → Groq analiza verbos/frases ───
+    setStatus('analizando')
     try {
       const formData = new FormData()
-      formData.append('image', file)
-      formData.append('title', title || file.name)
-      formData.append('bookName', bookName)
+      formData.append('text',       textoOcr)
+      formData.append('title',      title || file.name)
+      formData.append('bookName',   bookName)
       formData.append('pageNumber', pageNumber)
 
-      setStatus('processing')
-      const res = await fetch('/api/lingualab/lexiscan', {
-        method: 'POST',
-        body: formData,
-      })
+      const res = await fetch('/api/lingualab/lexiscan', { method: 'POST', body: formData })
 
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Error desconocido' }))
         throw new Error(err.error ?? `HTTP ${res.status}`)
       }
 
-      const data = await res.json()
+      const data = await res.json() as Result
       setResult(data)
       setStatus('done')
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error al procesar la imagen')
+      setErrorMsg(err instanceof Error ? err.message : 'Error al analizar el texto')
       setStatus('error')
     }
   }
 
   const reset = () => {
-    setPreview(null)
-    setFile(null)
-    setTitle('')
-    setBookName('')
-    setPageNumber('')
-    setStatus('idle')
-    setResult(null)
-    setErrorMsg('')
+    setPreview(null); setFile(null); setTitle(''); setBookName('')
+    setPageNumber(''); setStatus('idle'); setResult(null); setErrorMsg(''); setOcrPct(0)
   }
 
-  // ── Vista: resultado ──────────────────────────────────────────────────────
+  // ── Vista: resultado ────────────────────────────────────────────────────
   if (status === 'done' && result) {
     return (
       <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -87,7 +143,7 @@ export default function LexiscanUploadPage() {
           <span className="text-2xl">✅</span>
           <div>
             <h1 className="text-xl font-bold text-white">Página procesada</h1>
-            <p className="text-xs text-gray-400">OCR completado con Gemini Vision</p>
+            <p className="text-xs text-gray-400">OCR en navegador · Análisis con Groq IA</p>
           </div>
         </div>
 
@@ -109,20 +165,18 @@ export default function LexiscanUploadPage() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Base</th>
-                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Past Simple</th>
-                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Past Participle</th>
-                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Present Participle</th>
-                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Español</th>
+                    {['Base','Past Simple','Past Participle','Present Participle','Español'].map(h => (
+                      <th key={h} className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">{h}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {result.verbs.map((v, i) => (
                     <tr key={i} className="border-t border-border/40 hover:bg-white/2">
                       <td className="px-4 py-2 text-indigo-300 font-medium">{v.base}</td>
-                      <td className="px-4 py-2 text-gray-300">{v.pastSimple || '—'}</td>
-                      <td className="px-4 py-2 text-gray-300">{v.pastParticiple || '—'}</td>
-                      <td className="px-4 py-2 text-gray-300">{v.presentParticiple || '—'}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.pastSimple          || '—'}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.pastParticiple       || '—'}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.presentParticiple    || '—'}</td>
                       <td className="px-4 py-2 text-gray-500 italic">{v.translationEs || '—'}</td>
                     </tr>
                   ))}
@@ -143,11 +197,9 @@ export default function LexiscanUploadPage() {
                     <p className="text-sm text-white">{s.en}</p>
                     <span className={`text-[10px] px-2 py-0.5 rounded-full flex-shrink-0 font-medium ${
                       s.difficulty === 'beginner' ? 'bg-green-500/15 text-green-400' :
-                      s.difficulty === 'advanced' ? 'bg-red-500/15 text-red-400' :
+                      s.difficulty === 'advanced'  ? 'bg-red-500/15 text-red-400' :
                       'bg-yellow-500/15 text-yellow-400'
-                    }`}>
-                      {s.difficulty}
-                    </span>
+                    }`}>{s.difficulty}</span>
                   </div>
                   {s.es && <p className="text-xs text-gray-500 mt-1 italic">{s.es}</p>}
                 </div>
@@ -157,7 +209,7 @@ export default function LexiscanUploadPage() {
         )}
 
         {/* Acciones */}
-        <div className="flex gap-3">
+        <div className="flex gap-3 flex-wrap">
           <button
             onClick={() => router.push('/lingualab/lexiscan')}
             className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm rounded-lg transition-colors"
@@ -181,22 +233,24 @@ export default function LexiscanUploadPage() {
     )
   }
 
-  // ── Vista: upload + procesando ────────────────────────────────────────────
+  // ── Vista: upload + progreso ────────────────────────────────────────────
+  const procesando = status === 'ocr' || status === 'analizando'
+
   return (
     <div className="p-6 max-w-3xl mx-auto space-y-6">
       {/* Header */}
       <div>
         <h1 className="text-2xl font-bold text-white">📸 Cargar Página</h1>
         <p className="text-sm text-gray-400 mt-1">
-          Fotografía una página de tu libro de inglés. Gemini Vision extraerá el texto y analizará el contenido.
+          Fotografía una página de tu libro de inglés. El OCR se ejecuta en tu navegador y Groq analiza el contenido.
         </p>
       </div>
 
-      {/* Upload area */}
+      {/* Zona de carga */}
       <div
         onDrop={handleDrop}
         onDragOver={(e) => e.preventDefault()}
-        onClick={() => !preview && fileInputRef.current?.click()}
+        onClick={() => !preview && !procesando && fileInputRef.current?.click()}
         className={`relative border-2 border-dashed rounded-xl transition-colors ${
           preview
             ? 'border-indigo-500/50 cursor-default'
@@ -206,18 +260,12 @@ export default function LexiscanUploadPage() {
         {preview ? (
           <div className="relative">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={preview}
-              alt="Vista previa"
-              className="w-full max-h-96 object-contain rounded-xl"
-            />
+            <img src={preview} alt="Vista previa" className="w-full max-h-96 object-contain rounded-xl" />
             {status === 'idle' && (
               <button
                 onClick={reset}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-sm transition-colors"
-              >
-                ✕
-              </button>
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-sm"
+              >✕</button>
             )}
           </div>
         ) : (
@@ -231,10 +279,7 @@ export default function LexiscanUploadPage() {
       </div>
 
       <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
+        ref={fileInputRef} type="file" accept="image/*" className="hidden"
         onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
       />
 
@@ -243,60 +288,56 @@ export default function LexiscanUploadPage() {
         <div className="bg-surface border border-border rounded-xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-white">Información (opcional)</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-gray-500 mb-1">Título</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Ej: Lección 5 — Present Perfect"
-                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-gray-500 mb-1">Nombre del libro</label>
-              <input
-                type="text"
-                value={bookName}
-                onChange={(e) => setBookName(e.target.value)}
-                placeholder="Ej: English File Intermediate"
-                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
-              />
-            </div>
+            {[
+              { label: 'Título',           val: title,      set: setTitle,      ph: 'Ej: Lección 5 — Present Perfect' },
+              { label: 'Nombre del libro', val: bookName,   set: setBookName,   ph: 'Ej: English File Intermediate'   },
+            ].map(({ label, val, set, ph }) => (
+              <div key={label}>
+                <label className="block text-xs text-gray-500 mb-1">{label}</label>
+                <input type="text" value={val} onChange={(e) => set(e.target.value)} placeholder={ph}
+                  className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500" />
+              </div>
+            ))}
             <div>
               <label className="block text-xs text-gray-500 mb-1">Número de página</label>
-              <input
-                type="number"
-                value={pageNumber}
-                onChange={(e) => setPageNumber(e.target.value)}
-                placeholder="Ej: 47"
-                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
-              />
+              <input type="number" value={pageNumber} onChange={(e) => setPageNumber(e.target.value)} placeholder="Ej: 47"
+                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500" />
             </div>
           </div>
         </div>
       )}
 
-      {/* Estados de proceso */}
-      {(status === 'uploading' || status === 'processing') && (
+      {/* Estados de progreso */}
+      {status === 'ocr' && (
+        <div className="bg-surface border border-indigo-500/30 rounded-xl p-5 space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+            <p className="text-sm font-medium text-white">Leyendo texto de la imagen…</p>
+          </div>
+          <div className="w-full bg-white/10 rounded-full h-2">
+            <div
+              className="bg-indigo-500 h-2 rounded-full transition-all duration-300"
+              style={{ width: `${ocrPct}%` }}
+            />
+          </div>
+          <p className="text-xs text-gray-500">OCR ejecutándose en tu navegador — {ocrPct}%</p>
+        </div>
+      )}
+
+      {status === 'analizando' && (
         <div className="bg-surface border border-indigo-500/30 rounded-xl p-5 flex items-center gap-4">
           <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
           <div>
-            <p className="text-sm font-medium text-white">
-              {status === 'uploading' ? 'Subiendo imagen...' : 'Procesando con Gemini Vision...'}
-            </p>
-            <p className="text-xs text-gray-500 mt-0.5">
-              {status === 'processing' ? 'Extrayendo texto, verbos y frases. Puede tardar 10-20 segundos.' : ''}
-            </p>
+            <p className="text-sm font-medium text-white">Analizando con Groq IA…</p>
+            <p className="text-xs text-gray-500 mt-0.5">Extrayendo verbos y frases clave. 3-8 segundos.</p>
           </div>
         </div>
       )}
 
       {status === 'error' && (
         <div className="bg-red-500/8 border border-red-500/25 rounded-xl p-4">
-          <p className="text-sm text-red-400">
-            <strong>Error:</strong> {errorMsg}
-          </p>
+          <p className="text-sm text-red-400"><strong>Error:</strong> {errorMsg}</p>
+          <button onClick={reset} className="text-xs text-red-400 underline mt-2">Intentar de nuevo</button>
         </div>
       )}
 
@@ -306,7 +347,7 @@ export default function LexiscanUploadPage() {
           onClick={handleSubmit}
           className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors"
         >
-          <span>🔍</span> Procesar con Gemini Vision
+          <span>🔍</span> Procesar página
         </button>
       )}
     </div>

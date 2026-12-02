@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm'
 export async function POST(req: NextRequest) {
   try {
     // ── Auth ──────────────────────────────────────────────────────────────
-    const cookieStore = cookies()
+    const cookieStore = await cookies()
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'GEMINI_API_KEY no configurada en el servidor' }, { status: 500 })
     }
 
-    // ── Llamar a Gemini Vision (gemini-1.5-flash) ─────────────────────────
+    // ── Llamar a Gemini Vision (gemini-2.0-flash) ─────────────────────────
     const geminiPrompt = `You are an expert English language teacher and linguist.
 
 TASK: Analyze the text in this book page image and extract the following:
@@ -99,7 +99,7 @@ Respond ONLY with this exact JSON (no markdown, no extra text):
 }`
 
     const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

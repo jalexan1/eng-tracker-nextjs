@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
 
     console.log(`[LexiScan] Llamando a Gemini Vision. Imagen: ${imageFile.name} (${(imageFile.size / 1024).toFixed(1)} KB), MIME: ${mimeType}`)
 
-    // ── Llamar a Gemini Vision (gemini-2.0-flash) ─────────────────────────
+    // ── Llamar a Gemini Vision (gemini-3.6-flash — reemplazo oficial de gemini-2.0-flash) ──
     const geminiPrompt = `You are an expert English language teacher and linguist.
 
 TASK: Analyze the text in this book page image and extract the following:
@@ -104,7 +104,7 @@ Respond ONLY with this exact JSON (no markdown, no extra text):
     let geminiRes: Response
     try {
       geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${GEMINI_API_KEY}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

@@ -1,0 +1,314 @@
+'use client'
+
+import { useState, useRef, useCallback } from 'react'
+import { useRouter } from 'next/navigation'
+
+export default function LexiscanUploadPage() {
+  const router = useRouter()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const [file, setFile] = useState<File | null>(null)
+  const [title, setTitle] = useState('')
+  const [bookName, setBookName] = useState('')
+  const [pageNumber, setPageNumber] = useState('')
+  const [status, setStatus] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle')
+  const [result, setResult] = useState<{
+    text: string
+    verbs: Array<{ base: string; pastSimple: string; pastParticiple: string; presentParticiple: string; translationEs: string }>
+    sentences: Array<{ en: string; es: string; difficulty: string }>
+    pageId: string
+  } | null>(null)
+  const [errorMsg, setErrorMsg] = useState('')
+
+  const handleFileChange = useCallback((selectedFile: File | null) => {
+    if (!selectedFile) return
+    setFile(selectedFile)
+    const reader = new FileReader()
+    reader.onload = (e) => setPreview(e.target?.result as string)
+    reader.readAsDataURL(selectedFile)
+  }, [])
+
+  const handleDrop = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const dropped = e.dataTransfer.files[0]
+    if (dropped && dropped.type.startsWith('image/')) {
+      handleFileChange(dropped)
+    }
+  }, [handleFileChange])
+
+  const handleSubmit = async () => {
+    if (!file) return
+    setStatus('uploading')
+    setErrorMsg('')
+
+    try {
+      const formData = new FormData()
+      formData.append('image', file)
+      formData.append('title', title || file.name)
+      formData.append('bookName', bookName)
+      formData.append('pageNumber', pageNumber)
+
+      setStatus('processing')
+      const res = await fetch('/api/lingualab/lexiscan', {
+        method: 'POST',
+        body: formData,
+      })
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: 'Error desconocido' }))
+        throw new Error(err.error ?? `HTTP ${res.status}`)
+      }
+
+      const data = await res.json()
+      setResult(data)
+      setStatus('done')
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Error al procesar la imagen')
+      setStatus('error')
+    }
+  }
+
+  const reset = () => {
+    setPreview(null)
+    setFile(null)
+    setTitle('')
+    setBookName('')
+    setPageNumber('')
+    setStatus('idle')
+    setResult(null)
+    setErrorMsg('')
+  }
+
+  // ── Vista: resultado ──────────────────────────────────────────────────────
+  if (status === 'done' && result) {
+    return (
+      <div className="p-6 max-w-5xl mx-auto space-y-6">
+        <div className="flex items-center gap-3">
+          <span className="text-2xl">✅</span>
+          <div>
+            <h1 className="text-xl font-bold text-white">Página procesada</h1>
+            <p className="text-xs text-gray-400">OCR completado con Gemini Vision</p>
+          </div>
+        </div>
+
+        {/* Texto extraído */}
+        <div className="bg-surface border border-border rounded-xl p-5">
+          <h2 className="text-sm font-semibold text-white mb-3">📄 Texto extraído</h2>
+          <div className="bg-black/20 rounded-lg p-4 max-h-48 overflow-y-auto">
+            <p className="text-xs text-gray-300 whitespace-pre-wrap leading-relaxed">{result.text}</p>
+          </div>
+        </div>
+
+        {/* Verbos */}
+        {result.verbs.length > 0 && (
+          <div className="bg-surface border border-border rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-border">
+              <h2 className="text-sm font-semibold text-white">📚 Verbos extraídos ({result.verbs.length})</h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Base</th>
+                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Past Simple</th>
+                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Past Participle</th>
+                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Present Participle</th>
+                    <th className="px-4 py-2 text-left text-gray-500 uppercase tracking-wide">Español</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.verbs.map((v, i) => (
+                    <tr key={i} className="border-t border-border/40 hover:bg-white/2">
+                      <td className="px-4 py-2 text-indigo-300 font-medium">{v.base}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.pastSimple || '—'}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.pastParticiple || '—'}</td>
+                      <td className="px-4 py-2 text-gray-300">{v.presentParticiple || '—'}</td>
+                      <td className="px-4 py-2 text-gray-500 italic">{v.translationEs || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Frases */}
+        {result.sentences.length > 0 && (
+          <div className="bg-surface border border-border rounded-xl p-5">
+            <h2 className="text-sm font-semibold text-white mb-3">💬 Frases clave ({result.sentences.length})</h2>
+            <div className="space-y-3">
+              {result.sentences.map((s, i) => (
+                <div key={i} className="bg-black/15 rounded-lg px-4 py-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm text-white">{s.en}</p>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full flex-shrink-0 font-medium ${
+                      s.difficulty === 'beginner' ? 'bg-green-500/15 text-green-400' :
+                      s.difficulty === 'advanced' ? 'bg-red-500/15 text-red-400' :
+                      'bg-yellow-500/15 text-yellow-400'
+                    }`}>
+                      {s.difficulty}
+                    </span>
+                  </div>
+                  {s.es && <p className="text-xs text-gray-500 mt-1 italic">{s.es}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Acciones */}
+        <div className="flex gap-3">
+          <button
+            onClick={() => router.push(`/api/lingualab/lexiscan/${result.pageId}/eval`)}
+            className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm rounded-lg transition-colors"
+          >
+            📝 Crear Evaluación
+          </button>
+          <button
+            onClick={() => router.push('/lingualab/lexiscan')}
+            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition-colors"
+          >
+            📄 Ver todas mis páginas
+          </button>
+          <button
+            onClick={reset}
+            className="flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 text-gray-300 text-sm rounded-lg transition-colors"
+          >
+            🔄 Cargar otra página
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // ── Vista: upload + procesando ────────────────────────────────────────────
+  return (
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      {/* Header */}
+      <div>
+        <h1 className="text-2xl font-bold text-white">📸 Cargar Página</h1>
+        <p className="text-sm text-gray-400 mt-1">
+          Fotografía una página de tu libro de inglés. Gemini Vision extraerá el texto y analizará el contenido.
+        </p>
+      </div>
+
+      {/* Upload area */}
+      <div
+        onDrop={handleDrop}
+        onDragOver={(e) => e.preventDefault()}
+        onClick={() => !preview && fileInputRef.current?.click()}
+        className={`relative border-2 border-dashed rounded-xl transition-colors ${
+          preview
+            ? 'border-indigo-500/50 cursor-default'
+            : 'border-gray-700 hover:border-indigo-500/50 cursor-pointer'
+        }`}
+      >
+        {preview ? (
+          <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={preview}
+              alt="Vista previa"
+              className="w-full max-h-96 object-contain rounded-xl"
+            />
+            {status === 'idle' && (
+              <button
+                onClick={reset}
+                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center text-sm transition-colors"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-16 text-center px-6">
+            <span className="text-5xl mb-4">📸</span>
+            <p className="text-sm font-medium text-white mb-1">Arrastra tu imagen aquí</p>
+            <p className="text-xs text-gray-500">o haz clic para seleccionar un archivo</p>
+            <p className="text-xs text-gray-600 mt-2">JPG, PNG, WEBP — máx. 10MB</p>
+          </div>
+        )}
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
+      />
+
+      {/* Metadatos opcionales */}
+      {preview && status === 'idle' && (
+        <div className="bg-surface border border-border rounded-xl p-5 space-y-4">
+          <h2 className="text-sm font-semibold text-white">Información (opcional)</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Título</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ej: Lección 5 — Present Perfect"
+                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Nombre del libro</label>
+              <input
+                type="text"
+                value={bookName}
+                onChange={(e) => setBookName(e.target.value)}
+                placeholder="Ej: English File Intermediate"
+                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 mb-1">Número de página</label>
+              <input
+                type="number"
+                value={pageNumber}
+                onChange={(e) => setPageNumber(e.target.value)}
+                placeholder="Ej: 47"
+                className="w-full bg-white/5 border border-border rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Estados de proceso */}
+      {(status === 'uploading' || status === 'processing') && (
+        <div className="bg-surface border border-indigo-500/30 rounded-xl p-5 flex items-center gap-4">
+          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin flex-shrink-0" />
+          <div>
+            <p className="text-sm font-medium text-white">
+              {status === 'uploading' ? 'Subiendo imagen...' : 'Procesando con Gemini Vision...'}
+            </p>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {status === 'processing' ? 'Extrayendo texto, verbos y frases. Puede tardar 10-20 segundos.' : ''}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="bg-red-500/8 border border-red-500/25 rounded-xl p-4">
+          <p className="text-sm text-red-400">
+            <strong>Error:</strong> {errorMsg}
+          </p>
+        </div>
+      )}
+
+      {/* Botón procesar */}
+      {preview && status === 'idle' && (
+        <button
+          onClick={handleSubmit}
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors"
+        >
+          <span>🔍</span> Procesar con Gemini Vision
+        </button>
+      )}
+    </div>
+  )
+}

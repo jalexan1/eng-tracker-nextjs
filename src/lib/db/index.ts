@@ -68,6 +68,19 @@ export const schema = {
   esReadingSessions: spanishTables.readingSessions,
   esGrammarExercises: spanishTables.grammarExercises,
 
+  // sistema: roles y permisos
+  shRoles:           sharedTables.roles,
+  shUserRoles:       sharedTables.userRoles,
+  shModules:         sharedTables.modules,
+  shRolePermissions: sharedTables.rolePermissions,
+
+  // lingualab: lexiscan
+  enLexiscanPages:               englishTables.lexiscanPages,
+  enLexiscanVerbs:               englishTables.lexiscanVerbs,
+  enLexiscanSentences:           englishTables.lexiscanSentences,
+  enLexiscanEvaluations:         englishTables.lexiscanEvaluations,
+  enLexiscanEvaluationQuestions: englishTables.lexiscanEvaluationQuestions,
+
   // languages.*
   vocabularyBank:    languagesTables.vocabularyBank,
   wordTranslations:  languagesTables.wordTranslations,

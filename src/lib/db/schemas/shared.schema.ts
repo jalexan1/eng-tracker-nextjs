@@ -118,3 +118,83 @@ export type NewUserProfile = typeof userProfiles.$inferInsert
 export type AppEnrollment  = typeof appEnrollments.$inferSelect
 export type DailyProgress  = typeof dailyProgress.$inferSelect
 export type NewDailyProgress = typeof dailyProgress.$inferInsert
+
+// ─────────────────────────────────────────────────────────────────
+// MÓDULO: ROLES, USUARIOS Y PERMISOS (Sistema)
+// ─────────────────────────────────────────────────────────────────
+
+/**
+ * shared.roles
+ * Roles del sistema: Administrador, Estudiante, etc.
+ */
+export const roles = sharedSchema.table('roles', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  name:        text('name').notNull(),              // 'Administrador' | 'Estudiante'
+  description: text('description'),
+  isDefault:   boolean('is_default').default(false), // si se asigna automáticamente al nuevo usuario
+  createdAt:   timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt:   timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  nameUniq: uniqueIndex('shared_roles_name_uniq').on(t.name),
+}))
+
+/**
+ * shared.user_roles
+ * Asignación de rol a usuario (N:N).
+ */
+export const userRoles = sharedSchema.table('user_roles', {
+  id:        uuid('id').primaryKey().defaultRandom(),
+  userId:    uuid('user_id').notNull(),             // FK → auth.users.id
+  roleId:    uuid('role_id').notNull(),             // FK → shared.roles.id
+  assignedAt: timestamp('assigned_at', { withTimezone: true }).defaultNow().notNull(),
+  assignedBy: uuid('assigned_by'),                  // userId del admin que asignó
+}, (t) => ({
+  userRoleUniq: uniqueIndex('shared_user_roles_user_role_uniq').on(t.userId, t.roleId),
+  userIdx:      index('shared_user_roles_user_idx').on(t.userId),
+  roleIdx:      index('shared_user_roles_role_idx').on(t.roleId),
+}))
+
+/**
+ * shared.modules
+ * Catálogo de módulos de la plataforma (para matriz de permisos).
+ */
+export const modules = sharedSchema.table('modules', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  key:         text('key').notNull(),               // 'bbc_learning' | 'flashcards' | 'lexiscan' ...
+  label:       text('label').notNull(),             // 'BBC Learning' | 'Flashcards' | 'LexiScan'
+  description: text('description'),
+  appName:     text('app_name').default('english'), // 'english' | 'spanish' | 'shared'
+  section:     text('section'),                     // 'admin' | 'lingualab' | 'sistema'
+  sortOrder:   smallint('sort_order').default(0),
+  isActive:    boolean('is_active').default(true),
+  createdAt:   timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  keyUniq: uniqueIndex('shared_modules_key_uniq').on(t.key),
+}))
+
+/**
+ * shared.role_permissions
+ * Matriz de permisos: qué módulos puede acceder cada rol.
+ * hasAccess: true = el rol puede acceder al módulo; false = bloqueado.
+ */
+export const rolePermissions = sharedSchema.table('role_permissions', {
+  id:        uuid('id').primaryKey().defaultRandom(),
+  roleId:    uuid('role_id').notNull(),             // FK → shared.roles.id
+  moduleKey: text('module_key').notNull(),           // FK → shared.modules.key
+  hasAccess: boolean('has_access').default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedBy: uuid('updated_by'),                    // userId del admin
+}, (t) => ({
+  roleMódUniq: uniqueIndex('shared_role_perms_role_mod_uniq').on(t.roleId, t.moduleKey),
+  roleIdx:     index('shared_role_perms_role_idx').on(t.roleId),
+}))
+
+// ── TypeScript types (Sistema) ─────────────────────────────────
+export type Role           = typeof roles.$inferSelect
+export type NewRole        = typeof roles.$inferInsert
+export type UserRole       = typeof userRoles.$inferSelect
+export type NewUserRole    = typeof userRoles.$inferInsert
+export type Module         = typeof modules.$inferSelect
+export type NewModule      = typeof modules.$inferInsert
+export type RolePermission = typeof rolePermissions.$inferSelect
+export type NewRolePermission = typeof rolePermissions.$inferInsert

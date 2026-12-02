@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { signOut } from '@/modules/auth/actions'
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -39,10 +39,10 @@ const NAV: NavSection[] = [
     ],
   },
   {
-    title: 'App Inglés',
+    title: 'Módulo Administrador',
     items: [
-      { href: '/english/bbc', label: 'BBC Learning',  icon: '📺' },
-      { href: '/english/decks',        label: 'Flashcards',    icon: '🃏' },
+      { href: '/english/bbc',   label: 'BBC Learning',  icon: '📺' },
+      { href: '/english/decks', label: 'Flashcards',    icon: '🃏' },
       {
         kind:  'group',
         key:   'irregular-verbs',
@@ -65,9 +65,24 @@ const NAV: NavSection[] = [
         label: 'Videos',
         icon:  '🎬',
         children: [
-          { href: '/english/videos/import', label: 'Importar Video',   icon: '⬆️' },
-          { href: '/english/videos',        label: 'Mis Videos',       icon: '📹' },
-          { href: '/english/repaso',        label: 'Repaso',           icon: '🔄' },
+          { href: '/english/videos/import', label: 'Importar Video', icon: '⬆️' },
+          { href: '/english/videos',        label: 'Mis Videos',     icon: '📹' },
+          { href: '/english/repaso',        label: 'Repaso',         icon: '🔄' },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'LinguaLab',
+    items: [
+      {
+        kind:  'group',
+        key:   'lexiscan',
+        label: 'LexiScan',
+        icon:  '📖',
+        children: [
+          { href: '/lingualab/lexiscan',        label: 'Mis Páginas',    icon: '📄' },
+          { href: '/lingualab/lexiscan/upload',  label: 'Cargar Página', icon: '📸' },
         ],
       },
     ],
@@ -75,8 +90,11 @@ const NAV: NavSection[] = [
   {
     title: 'Sistema',
     items: [
-      { href: '/settings',   label: 'Parámetros',  icon: '⚙️' },
-      { href: '/pendientes', label: 'Pendientes',  icon: '📋' },
+      { href: '/sistema/usuarios',   label: 'Usuarios',    icon: '👤' },
+      { href: '/sistema/roles',      label: 'Roles',       icon: '🔐' },
+      { href: '/sistema/permisos',   label: 'Permisos',    icon: '🛡️' },
+      { href: '/settings',           label: 'Parámetros',  icon: '⚙️' },
+      { href: '/sistema/pendientes', label: 'Pendientes',  icon: '📋' },
     ],
   },
   {
@@ -175,7 +193,6 @@ function GroupItem({
 export function Sidebar() {
   const pathname = usePathname()
 
-  // Inicializa grupos abiertos si la ruta actual está dentro de ellos
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {}
     NAV.forEach((section) =>

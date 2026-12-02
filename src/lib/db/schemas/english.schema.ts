@@ -478,3 +478,123 @@ export type SystemParameter    = typeof systemParameters.$inferSelect
 export type NewSystemParameter = typeof systemParameters.$inferInsert
 export type PendingFeature     = typeof pendingFeatures.$inferSelect
 export type NewPendingFeature  = typeof pendingFeatures.$inferInsert
+
+// ─────────────────────────────────────────────────────────────────
+// MÓDULO: LINGUALAB — LEXISCAN
+// ─────────────────────────────────────────────────────────────────
+
+export const lexiscanPageStatusEnum = englishSchema.enum('lexiscan_page_status', [
+  'processing', 'ready', 'error',
+])
+
+export const verbTenseEnum = englishSchema.enum('verb_tense', [
+  'base', 'past_simple', 'past_participle', 'present_participle',
+])
+
+/**
+ * english.lexiscan_pages
+ * Página de libro escaneada / cargada por el usuario.
+ * OCR realizado con Gemini Vision.
+ */
+export const lexiscanPages = englishSchema.table('lexiscan_pages', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  userId:       uuid('user_id').notNull(),
+  title:        text('title'),                       // nombre dado por el usuario
+  imageUrl:     text('image_url'),                   // URL en Supabase Storage
+  rawText:      text('raw_text'),                    // texto extraído por OCR (Gemini)
+  pageNumber:   integer('page_number'),              // número de página del libro (opcional)
+  bookName:     text('book_name'),                   // nombre del libro (opcional)
+  status:       lexiscanPageStatusEnum('status').default('processing'),
+  errorMessage: text('error_message'),
+  createdAt:    timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt:    timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  userIdx:   index('english_lexiscan_pages_user_idx').on(t.userId),
+  statusIdx: index('english_lexiscan_pages_status_idx').on(t.status),
+}))
+
+/**
+ * english.lexiscan_verbs
+ * Verbos extraídos de una página de LexiScan con sus 4 tiempos.
+ */
+export const lexiscanVerbs = englishSchema.table('lexiscan_verbs', {
+  id:                  uuid('id').primaryKey().defaultRandom(),
+  pageId:              uuid('page_id').notNull(),    // FK → english.lexiscan_pages.id
+  verbBase:            text('verb_base').notNull(),  // go
+  verbPastSimple:      text('verb_past_simple'),     // went
+  verbPastParticiple:  text('verb_past_participle'), // gone
+  verbPresentParticiple: text('verb_present_participle'), // going
+  translationEs:       text('translation_es'),       // ir
+  contextSentence:     text('context_sentence'),     // oración donde apareció el verbo
+  createdAt:           timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  pageIdx: index('english_lexiscan_verbs_page_idx').on(t.pageId),
+}))
+
+/**
+ * english.lexiscan_sentences
+ * Oraciones/frases clave extraídas de una página LexiScan.
+ */
+export const lexiscanSentences = englishSchema.table('lexiscan_sentences', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  pageId:       uuid('page_id').notNull(),
+  sentenceEn:   text('sentence_en').notNull(),
+  sentenceEs:   text('sentence_es'),                 // traducción al español
+  difficulty:   text('difficulty').default('intermediate'), // beginner / intermediate / advanced
+  createdAt:    timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => ({
+  pageIdx: index('english_lexiscan_sentences_page_idx').on(t.pageId),
+}))
+
+/**
+ * english.lexiscan_evaluations
+ * Evaluación generada a partir del contenido de una página LexiScan.
+ */
+export const lexiscanEvaluations = englishSchema.table('lexiscan_evaluations', {
+  id:               uuid('id').primaryKey().defaultRandom(),
+  userId:           uuid('user_id').notNull(),
+  pageId:           uuid('page_id').notNull(),
+  totalQuestions:   integer('total_questions').default(10),
+  correctCount:     integer('correct_count').default(0),
+  scorePercentage:  real('score_percentage'),
+  status:           evalStatusEnum('status').default('pending'),
+  createdAt:        timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  completedAt:      timestamp('completed_at', { withTimezone: true }),
+}, (t) => ({
+  userIdx: index('english_lexiscan_evals_user_idx').on(t.userId),
+  pageIdx: index('english_lexiscan_evals_page_idx').on(t.pageId),
+}))
+
+/**
+ * english.lexiscan_evaluation_questions
+ * Preguntas de una evaluación LexiScan.
+ */
+export const lexiscanEvaluationQuestions = englishSchema.table('lexiscan_evaluation_questions', {
+  id:              uuid('id').primaryKey().defaultRandom(),
+  evaluationId:    uuid('evaluation_id').notNull(),
+  questionNumber:  integer('question_number').notNull(),
+  questionType:    questionTypeEnum('question_type').notNull(),
+  questionText:    text('question_text').notNull(),
+  options:         jsonb('options'),
+  correctAnswer:   text('correct_answer').notNull(),
+  studentAnswer:   text('student_answer'),
+  aiGrade:         real('ai_grade'),
+  aiFeedback:      text('ai_feedback'),
+  isCorrect:       boolean('is_correct'),
+  createdAt:       timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  answeredAt:      timestamp('answered_at', { withTimezone: true }),
+}, (t) => ({
+  evalIdx: index('english_lexiscan_eval_q_idx').on(t.evaluationId),
+}))
+
+// ── TypeScript types (LexiScan) ────────────────────────────────
+export type LexiscanPage              = typeof lexiscanPages.$inferSelect
+export type NewLexiscanPage           = typeof lexiscanPages.$inferInsert
+export type LexiscanVerb              = typeof lexiscanVerbs.$inferSelect
+export type NewLexiscanVerb           = typeof lexiscanVerbs.$inferInsert
+export type LexiscanSentence          = typeof lexiscanSentences.$inferSelect
+export type NewLexiscanSentence       = typeof lexiscanSentences.$inferInsert
+export type LexiscanEvaluation        = typeof lexiscanEvaluations.$inferSelect
+export type NewLexiscanEvaluation     = typeof lexiscanEvaluations.$inferInsert
+export type LexiscanEvaluationQuestion    = typeof lexiscanEvaluationQuestions.$inferSelect
+export type NewLexiscanEvaluationQuestion = typeof lexiscanEvaluationQuestions.$inferInsert

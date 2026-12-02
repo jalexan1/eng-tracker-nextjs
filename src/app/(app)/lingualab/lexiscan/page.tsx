@@ -5,7 +5,7 @@ import Link from 'next/link'
 export const metadata = { title: 'LexiScan — Mis Páginas' }
 
 export default async function LexiscanPage() {
-  const supabase = await createClient()
+  const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 

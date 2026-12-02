@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 export const metadata = { title: 'Usuarios — Sistema' }
 
 export default async function UsuariosPage() {
-  const supabase = await createClient()
+  const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 

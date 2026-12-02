@@ -76,7 +76,7 @@ const SOLUTIONS = [
 ]
 
 export default async function PendientesPage() {
-  const supabase = await createClient()
+  const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 

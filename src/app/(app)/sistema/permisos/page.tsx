@@ -45,7 +45,7 @@ const DEFAULT_PERMS: Record<string, Record<string, boolean>> = {
 const sections = Array.from(new Set(MODULES.map((m) => m.section)))
 
 export default async function PermisosPage() {
-  const supabase = await createClient()
+  const supabase = await createServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 

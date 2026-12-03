@@ -30,6 +30,8 @@ type NavItem = NavLeaf | NavGroup
 const LEARN_PATH: Array<{ href: string; label: string; icon: string; disabled?: boolean; badge?: string }> = [
   { href: '/dashboard',                    label: 'Base Camp',         icon: '🏕️' },
   { href: '/lingualab/lexiscan',           label: 'LexiScan',          icon: '🔍' },
+  { href: '/lingualab/neonrun',            label: 'Neon Run English',  icon: '🌆' },
+  { href: '/lingualab/directions',         label: 'Directions',        icon: '🗺' },
   { href: '/english/decks',               label: 'Flashcards',        icon: '🃏' },
   { href: '/english/bbc',                 label: 'BBC Lessons',       icon: '📺' },
   { href: '/english/irregular-verbs',     label: 'Verb Quest',        icon: '⚡' },

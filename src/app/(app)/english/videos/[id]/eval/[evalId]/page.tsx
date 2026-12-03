@@ -60,7 +60,7 @@ export default function EvalPage() {
     setSubmitting(false)
 
     if (data.isEvalComplete) {
-      setTimeout(() => router.push(`/english/videos/${videoId}/results/${evalId}`), 1800)
+      setTimeout(() => router.push(`/english/videos/${videoId}/results/${evalId}` as never), 1800)
     }
   }
 
@@ -171,7 +171,7 @@ export default function EvalPage() {
         </button>
       ) : (
         <button
-          onClick={isLast ? () => router.push(`/english/videos/${videoId}/results/${evalId}`) : handleNext}
+          onClick={isLast ? () => router.push(`/english/videos/${videoId}/results/${evalId}` as never) : handleNext}
           className="w-full rounded-lg bg-gray-900 dark:bg-white hover:bg-gray-800 dark:hover:bg-gray-100
                      text-white dark:text-gray-900 py-3 text-sm font-medium transition-colors"
         >

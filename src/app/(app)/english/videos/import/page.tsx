@@ -35,7 +35,7 @@ export default function ImportVideoPage() {
         return
       }
 
-      router.push(`/english/videos/${data.videoId}`)
+      router.push(`/english/videos/${data.videoId}` as never)
     } catch {
       setState('error')
       setMsg('Error de red al importar el video.')
@@ -93,7 +93,7 @@ export default function ImportVideoPage() {
           <p className="font-semibold mb-1">⚠️ Video sin subtítulos</p>
           <p>{msg}</p>
           <button
-            onClick={() => router.push('/pendientes')}
+            onClick={() => router.push('/pendientes' as never)}
             className="mt-3 text-xs underline"
           >
             Ver lista de pendientes →

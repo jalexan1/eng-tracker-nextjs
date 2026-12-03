@@ -53,7 +53,7 @@ export default function VideoViewerPage() {
         alert(d.error ?? 'Error al crear la evaluación')
         return
       }
-      router.push(`/english/videos/${id}/eval/${d.evalId}`)
+      router.push(`/english/videos/${id}/eval/${d.evalId}` as never)
     } finally {
       setCreating(false)
     }

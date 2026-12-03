@@ -37,7 +37,7 @@ export function ReviewClient({ session }: Props) {
         <p className="text-4xl mb-3">🎉</p>
         <h2 className="text-xl font-bold text-gray-900">¡Sesión completada!</h2>
         <p className="text-sm text-gray-500 mt-2">Revisaste {completed} tarjetas.</p>
-        <button onClick={() => router.push('/english/decks')} className="btn-primary mt-6">
+        <button onClick={() => router.push('/english/decks' as never)} className="btn-primary mt-6">
           Volver a mazos
         </button>
       </div>

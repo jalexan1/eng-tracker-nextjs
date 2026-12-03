@@ -160,7 +160,7 @@ export default function LexiScanEvalPage() {
             ← Volver a LexiScan
           </button>
           <button
-            onClick={() => router.push('/lingualab/lexiscan/upload')}
+            onClick={() => router.push('/lingualab/lexiscan/upload' as never)}
             className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 text-sm font-medium transition-colors"
           >
             Nueva lectura

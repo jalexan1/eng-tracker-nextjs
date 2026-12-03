@@ -257,7 +257,7 @@ export default function LexiscanUploadPage() {
       }
       const data = await res.json() as { evaluationId: string }
       // Navegar a la evaluación creada
-      router.push(`/lingualab/lexiscan/eval/${data.evaluationId}`)
+      router.push(`/lingualab/lexiscan/eval/${data.evaluationId}` as never)
     } catch (err) {
       setEvalError(err instanceof Error ? err.message : 'No se pudo crear la evaluación')
       setCreandoEval(false)
@@ -451,7 +451,7 @@ export default function LexiscanUploadPage() {
             </button>
 
             <button
-              onClick={() => router.push('/lingualab/lexiscan')}
+              onClick={() => router.push('/lingualab/lexiscan' as never)}
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition-colors"
             >
               📄 Ver todas mis páginas

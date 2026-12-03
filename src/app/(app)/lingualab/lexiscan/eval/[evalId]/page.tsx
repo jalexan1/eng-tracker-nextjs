@@ -105,7 +105,7 @@ export default function LexiScanEvalPage() {
           <span className="text-4xl">⚠️</span>
           <p className="text-sm text-red-400">No se encontraron preguntas para esta evaluación.</p>
           <button
-            onClick={() => router.push('/lingualab/lexiscan')}
+            onClick={() => router.push('/lingualab/lexiscan' as never)}
             className="text-sm text-indigo-400 hover:text-indigo-300 underline"
           >
             Volver a LexiScan
@@ -154,7 +154,7 @@ export default function LexiScanEvalPage() {
 
         <div className="flex gap-3 justify-center">
           <button
-            onClick={() => router.push('/lingualab/lexiscan')}
+            onClick={() => router.push('/lingualab/lexiscan' as never)}
             className="rounded-lg border border-border text-gray-300 hover:text-white px-5 py-2.5 text-sm transition-colors"
           >
             ← Volver a LexiScan
@@ -194,7 +194,7 @@ export default function LexiScanEvalPage() {
 
       {/* Back link */}
       <button
-        onClick={() => router.push('/lingualab/lexiscan')}
+        onClick={() => router.push('/lingualab/lexiscan' as never)}
         className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-300 mb-6 transition-colors"
       >
         ← LexiScan

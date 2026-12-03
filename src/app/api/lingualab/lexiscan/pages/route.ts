@@ -7,7 +7,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { db, english } from '@/lib/db'
-import { eq, sql } from 'drizzle-orm'
+import { eq, inArray, sql } from 'drizzle-orm'
 
 export async function GET() {
   try {
@@ -20,7 +20,7 @@ export async function GET() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
 
-    // Páginas del usuario
+    // Páginas del usuario — ordenadas por fecha descendente
     const pages = await db
       .select()
       .from(english.lexiscanPages)
@@ -38,7 +38,7 @@ export async function GET() {
         count:  sql<number>`cast(count(*) as int)`,
       })
       .from(english.lexiscanVerbs)
-      .where(sql`${english.lexiscanVerbs.pageId} = ANY(ARRAY[${sql.join(pageIds.map(id => sql`${id}::uuid`), sql`, `)}])`)
+      .where(inArray(english.lexiscanVerbs.pageId, pageIds))
       .groupBy(english.lexiscanVerbs.pageId)
 
     // Conteo de frases por página
@@ -48,19 +48,19 @@ export async function GET() {
         count:  sql<number>`cast(count(*) as int)`,
       })
       .from(english.lexiscanSentences)
-      .where(sql`${english.lexiscanSentences.pageId} = ANY(ARRAY[${sql.join(pageIds.map(id => sql`${id}::uuid`), sql`, `)}])`)
+      .where(inArray(english.lexiscanSentences.pageId, pageIds))
       .groupBy(english.lexiscanSentences.pageId)
 
-    // Evaluaciones por página
+    // Evaluaciones por página (una por página)
     const evaluations = await db
       .select()
       .from(english.lexiscanEvaluations)
-      .where(sql`${english.lexiscanEvaluations.pageId} = ANY(ARRAY[${sql.join(pageIds.map(id => sql`${id}::uuid`), sql`, `)}])`)
+      .where(inArray(english.lexiscanEvaluations.pageId, pageIds))
 
     // Mapas para lookups O(1)
-    const verbMap      = new Map(verbCounts.map(r => [r.pageId, r.count]))
-    const sentenceMap  = new Map(sentenceCounts.map(r => [r.pageId, r.count]))
-    const evalMap      = new Map(evaluations.map(e => [e.pageId, e]))
+    const verbMap     = new Map(verbCounts.map(r  => [r.pageId,  r.count]))
+    const sentenceMap = new Map(sentenceCounts.map(r => [r.pageId, r.count]))
+    const evalMap     = new Map(evaluations.map(e  => [e.pageId,  e]))
 
     const result = pages.map((p) => ({
       ...p,
@@ -71,7 +71,8 @@ export async function GET() {
 
     return NextResponse.json({ pages: result })
   } catch (err) {
-    console.error('[LexiScan/pages] GET error:', err)
-    return NextResponse.json({ error: 'Error interno' }, { status: 500 })
+    const msg = err instanceof Error ? err.message : String(err)
+    console.error('[LexiScan/pages] GET error:', msg)
+    return NextResponse.json({ error: msg }, { status: 500 })
   }
 }

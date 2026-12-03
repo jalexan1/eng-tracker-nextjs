@@ -374,14 +374,24 @@ export default function LexiscanPage() {
   const [deleting,    setDeleting]    = useState<string | null>(null)
   const [creatingEval, setCreatingEval] = useState(false)
   const [howOpen,     setHowOpen]     = useState(false)
+  const [apiError,    setApiError]    = useState<string | null>(null)
 
   // ── Cargar lista de páginas ────────────────────────────────────────────
   const fetchPages = useCallback(async () => {
     setLoading(true)
+    setApiError(null)
     try {
       const res = await fetch('/api/lingualab/lexiscan/pages')
-      const data = await res.json() as { pages: LexiPage[] }
+      const data = await res.json() as { pages?: LexiPage[]; error?: string }
+      if (!res.ok) {
+        setApiError(`HTTP ${res.status}: ${data.error ?? 'Error desconocido'}`)
+        setPages([])
+        return
+      }
       setPages(data.pages ?? [])
+    } catch (e) {
+      setApiError(`Error de red: ${e instanceof Error ? e.message : String(e)}`)
+      setPages([])
     } finally {
       setLoading(false)
     }
@@ -531,6 +541,20 @@ export default function LexiscanPage() {
               <span>🚀</span> Abrir editor de carga
             </a>
           </div>
+        </div>
+      )}
+
+      {/* ── Banner de error API ── */}
+      {apiError && (
+        <div className="rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 flex items-start gap-3">
+          <span className="text-red-400 text-lg flex-shrink-0">⚠️</span>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-red-400 mb-0.5">Error al cargar páginas</p>
+            <p className="text-[11px] text-red-300/70 font-mono break-all">{apiError}</p>
+          </div>
+          <button onClick={fetchPages} className="text-xs text-red-400 hover:text-red-300 flex-shrink-0 underline">
+            Reintentar
+          </button>
         </div>
       )}
 

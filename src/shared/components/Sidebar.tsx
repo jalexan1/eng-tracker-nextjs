@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import { signOut } from '@/modules/auth/actions'
 
-// ─── Tipos ────────────────────────────────────────────────────────────────────
+// ─── Tipos ─────────────────────────────────────────────────────────────────
 interface NavLeaf {
   kind?:     'leaf'
   href:      string
@@ -21,47 +21,74 @@ interface NavGroup {
   label:    string
   icon:     string
   children: NavLeaf[]
+  defaultOpen?: boolean
 }
 
 type NavItem = NavLeaf | NavGroup
 
-interface NavSection {
-  title: string
-  items: NavItem[]
+// ─── Modo APRENDER — ruta visual tipo mapa de juego ───────────────────────
+const LEARN_PATH: Array<{ href: string; label: string; icon: string; disabled?: boolean; badge?: string }> = [
+  { href: '/dashboard',                    label: 'Base Camp',         icon: '🏕️' },
+  { href: '/lingualab/lexiscan',           label: 'LexiScan',          icon: '🔍' },
+  { href: '/english/decks',               label: 'Flashcards',        icon: '🃏' },
+  { href: '/english/bbc',                 label: 'BBC Lessons',       icon: '📺' },
+  { href: '/english/irregular-verbs',     label: 'Verb Quest',        icon: '⚡' },
+  { href: '/english/videos',              label: 'Video Arena',       icon: '🎬' },
+  { href: '/english/ai',                  label: 'AI Mentor',         icon: '🤖' },
+  { href: '/spanish',                     label: 'Español Zone',      icon: '🇪🇸', disabled: true, badge: 'Soon' },
+]
+
+// ─── Modo CREAR — secciones admin colapsables ─────────────────────────────
+interface AdminSection {
+  title:        string
+  icon:         string
+  key:          string
+  defaultOpen?: boolean
+  items:        NavItem[]
 }
 
-// ─── Navegación ───────────────────────────────────────────────────────────────
-const NAV: NavSection[] = [
+const ADMIN_SECTIONS: AdminSection[] = [
   {
-    title: 'General',
+    title: 'LinguaLab',
+    icon:  '🧪',
+    key:   'linguaLab',
+    defaultOpen: true,
     items: [
-      { href: '/dashboard', label: 'Dashboard', icon: '📊' },
+      {
+        kind:        'group',
+        key:         'lexiscan-admin',
+        label:       'LexiScan',
+        icon:        '📖',
+        defaultOpen: true,
+        children: [
+          { href: '/lingualab/lexiscan',        label: 'Mis Páginas',  icon: '📄' },
+          { href: '/lingualab/lexiscan/upload',  label: 'Nueva Página', icon: '📸' },
+        ],
+      },
     ],
   },
   {
-    title: 'Módulo Administrador',
+    title: 'Inglés',
+    icon:  '🇬🇧',
+    key:   'english',
     items: [
-      { href: '/english/bbc',   label: 'BBC Learning',  icon: '📺' },
-      { href: '/english/decks', label: 'Flashcards',    icon: '🃏' },
+      { href: '/english/bbc',          label: 'BBC Learning',  icon: '📺' },
+      { href: '/english/decks',        label: 'Flashcards',    icon: '🃏' },
+      { href: '/english/ai',           label: 'Asistente IA',  icon: '🤖' },
       {
-        kind:  'group',
-        key:   'irregular-verbs',
+        kind: 'group',
+        key:  'verbs-admin',
         label: 'Verbos Irregulares',
         icon:  '📚',
         children: [
-          { href: '/english/irregular-verbs',              label: 'Hub principal',   icon: '🏠' },
-          { href: '/english/irregular-verbs/video',        label: 'Ver Video Rap',   icon: '🎬' },
-          { href: '/english/irregular-verbs/practice',     label: 'Flip Cards',      icon: '🃏', disabled: true, badge: 'Soon' },
-          { href: '/english/irregular-verbs/groups',       label: 'Grupos Sonoros',  icon: '🔊', disabled: true, badge: 'Soon' },
-          { href: '/english/irregular-verbs/progress',     label: 'Mi Progreso',     icon: '📈', disabled: true, badge: 'Soon' },
-          { href: '/english/irregular-verbs/import-video', label: 'Importar Video',  icon: '🎥', disabled: true, badge: 'Soon' },
-          { href: '/english/verbs/bulk-upload',            label: 'Cargar Verbos',   icon: '📥' },
+          { href: '/english/irregular-verbs',       label: 'Hub principal', icon: '🏠' },
+          { href: '/english/irregular-verbs/video', label: 'Ver Video Rap', icon: '🎬' },
+          { href: '/english/verbs/bulk-upload',     label: 'Cargar Verbos', icon: '📥' },
         ],
       },
-      { href: '/english/ai', label: 'Asistente IA', icon: '🤖' },
       {
-        kind:  'group',
-        key:   'videos',
+        kind: 'group',
+        key:  'videos-admin',
         label: 'Videos',
         icon:  '🎬',
         children: [
@@ -73,109 +100,67 @@ const NAV: NavSection[] = [
     ],
   },
   {
-    title: 'LinguaLab',
-    items: [
-      {
-        kind:  'group',
-        key:   'lexiscan',
-        label: 'LexiScan',
-        icon:  '📖',
-        children: [
-          { href: '/lingualab/lexiscan',        label: 'Mis Páginas',    icon: '📄' },
-          { href: '/lingualab/lexiscan/upload',  label: 'Cargar Página', icon: '📸' },
-        ],
-      },
-    ],
-  },
-  {
     title: 'Sistema',
+    icon:  '⚙️',
+    key:   'sistema',
     items: [
-      { href: '/sistema/usuarios',   label: 'Usuarios',    icon: '👤' },
-      { href: '/sistema/roles',      label: 'Roles',       icon: '🔐' },
-      { href: '/sistema/permisos',   label: 'Permisos',    icon: '🛡️' },
-      { href: '/settings',           label: 'Parámetros',  icon: '⚙️' },
-      { href: '/sistema/pendientes', label: 'Pendientes',  icon: '📋' },
-    ],
-  },
-  {
-    title: 'App Español',
-    items: [
-      { href: '/spanish', label: 'Próximamente', icon: '🇪🇸', disabled: true, badge: 'Soon' },
+      { href: '/sistema/usuarios',   label: 'Usuarios',   icon: '👤' },
+      { href: '/sistema/roles',      label: 'Roles',      icon: '🔐' },
+      { href: '/sistema/permisos',   label: 'Permisos',   icon: '🛡️' },
+      { href: '/settings',           label: 'Parámetros', icon: '⚙️' },
+      { href: '/sistema/pendientes', label: 'Pendientes', icon: '📋' },
     ],
   },
 ]
 
-// ─── Sub-componentes ──────────────────────────────────────────────────────────
-function LeafItem({ item, active }: { item: NavLeaf; active: boolean }) {
+// ─── Sub-componentes comunes ───────────────────────────────────────────────
+function LeafItem({ item, active, indent = false }: { item: NavLeaf; active: boolean; indent?: boolean }) {
+  const base = `flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all duration-150 text-sm`
   if (item.disabled) {
     return (
-      <div className="flex items-center gap-2 px-3 py-2 rounded-lg text-gray-600 cursor-not-allowed select-none">
+      <div className={`${base} ${indent ? 'ml-5' : ''} text-gray-600 cursor-not-allowed select-none`}>
         <span className="text-sm">{item.icon}</span>
-        <span className="text-sm flex-1">{item.label}</span>
+        <span className="flex-1">{item.label}</span>
         {item.badge && (
-          <span className="text-[10px] px-1.5 py-0.5 bg-gray-700 text-gray-500 rounded-full font-medium">
-            {item.badge}
-          </span>
+          <span className="text-[9px] px-1.5 py-0.5 bg-gray-700 text-gray-500 rounded-full font-semibold">{item.badge}</span>
         )}
       </div>
     )
   }
-
   return (
     <Link
       href={item.href as never}
-      className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${
+      className={`${base} ${indent ? 'ml-5' : ''} ${
         active
-          ? 'bg-indigo-600/20 text-indigo-300 font-medium'
-          : 'text-gray-400 hover:bg-white/5 hover:text-white'
+          ? 'bg-indigo-500/20 text-indigo-300 font-semibold'
+          : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
       }`}
     >
-      <span className="text-sm">{item.icon}</span>
-      <span className="text-sm flex-1">{item.label}</span>
+      <span>{item.icon}</span>
+      <span className="flex-1">{item.label}</span>
       {item.badge && (
-        <span className="text-[10px] px-1.5 py-0.5 bg-indigo-500/20 text-indigo-400 rounded-full font-medium">
-          {item.badge}
-        </span>
+        <span className="text-[9px] px-1.5 py-0.5 bg-indigo-500/20 text-indigo-400 rounded-full font-semibold">{item.badge}</span>
       )}
     </Link>
   )
 }
 
-function GroupItem({
-  group,
-  pathname,
-  open,
-  onToggle,
-}: {
-  group:    NavGroup
-  pathname: string
-  open:     boolean
-  onToggle: () => void
-}) {
-  const isChildActive = group.children.some((c) => pathname.startsWith(c.href))
-
+function GroupItem({ group, pathname, open, onToggle }: { group: NavGroup; pathname: string; open: boolean; onToggle: () => void }) {
+  const childActive = group.children.some((c) => pathname === c.href || pathname.startsWith(c.href + '/'))
   return (
     <div>
       <button
         onClick={onToggle}
-        className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${
-          isChildActive
-            ? 'text-indigo-300 bg-indigo-600/10'
-            : 'text-gray-400 hover:bg-white/5 hover:text-white'
+        className={`w-full flex items-center gap-2 px-3 py-1.5 rounded-lg transition-all duration-150 text-sm ${
+          childActive ? 'text-indigo-300 bg-indigo-500/10' : 'text-gray-400 hover:bg-white/5 hover:text-gray-200'
         }`}
       >
-        <span className="text-sm">{group.icon}</span>
-        <span className="text-sm flex-1 text-left">{group.label}</span>
-        <span
-          className="text-gray-500 text-xs transition-transform duration-200"
-          style={{ transform: open ? 'rotate(90deg)' : 'rotate(0deg)' }}
-        >
-          ›
-        </span>
+        <span>{group.icon}</span>
+        <span className="flex-1 text-left">{group.label}</span>
+        <span className={`text-gray-500 text-xs transition-transform duration-200 ${open ? 'rotate-90' : ''}`}>›</span>
       </button>
-
       {open && (
-        <div className="ml-4 pl-3 border-l border-border mt-0.5 space-y-0.5">
+        <div className="ml-3 pl-3 border-l border-white/8 mt-0.5 space-y-0.5">
           {group.children.map((child) => (
             <LeafItem
               key={child.href}
@@ -189,75 +174,210 @@ function GroupItem({
   )
 }
 
-// ─── Sidebar principal ────────────────────────────────────────────────────────
-export function Sidebar() {
-  const pathname = usePathname()
+// ─── Modo APRENDER — mapa de progreso ────────────────────────────────────
+function LearnSidebar({ pathname }: { pathname: string }) {
+  const currentIdx = LEARN_PATH.findIndex((n) => pathname === n.href || pathname.startsWith(n.href + '/'))
 
+  return (
+    <nav className="flex-1 overflow-y-auto px-3 py-4">
+      <p className="text-[9px] font-bold uppercase tracking-widest text-gray-600 px-2 mb-4">Tu camino</p>
+
+      <div className="relative">
+        {/* Línea vertical del camino */}
+        <div className="absolute left-[22px] top-6 bottom-6 w-0.5 bg-gradient-to-b from-indigo-500/40 via-purple-500/20 to-gray-700/30 rounded-full" />
+
+        <div className="space-y-1">
+          {LEARN_PATH.map((node, idx) => {
+            const isActive   = pathname === node.href || pathname.startsWith(node.href + '/')
+            const isPast     = currentIdx > idx
+            const isCurrent  = currentIdx === idx
+            const isFuture   = currentIdx < idx
+            const isDisabled = node.disabled
+
+            if (isDisabled) {
+              return (
+                <div key={node.href} className="flex items-center gap-3 px-2 py-1.5 cursor-not-allowed opacity-40">
+                  <div className="w-9 h-9 rounded-full border-2 border-dashed border-gray-700 flex items-center justify-center bg-surface z-10 flex-shrink-0">
+                    <span className="text-sm grayscale">{node.icon}</span>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-600">{node.label}</p>
+                    {node.badge && <span className="text-[9px] text-gray-700 font-semibold">{node.badge}</span>}
+                  </div>
+                </div>
+              )
+            }
+
+            return (
+              <Link key={node.href} href={node.href as never}>
+                <div className={`flex items-center gap-3 px-2 py-1.5 rounded-xl transition-all duration-200 group ${
+                  isActive ? 'bg-indigo-600/15' : 'hover:bg-white/4'
+                }`}>
+                  {/* Nodo del mapa */}
+                  <div className={`w-9 h-9 rounded-full flex items-center justify-center z-10 flex-shrink-0 transition-all duration-200 ${
+                    isCurrent
+                      ? 'bg-indigo-600 ring-2 ring-indigo-400/50 ring-offset-1 ring-offset-surface shadow-lg shadow-indigo-500/30'
+                      : isPast
+                      ? 'bg-indigo-900/60 border border-indigo-500/30'
+                      : 'bg-surface border border-white/10 group-hover:border-indigo-500/40'
+                  }`}>
+                    <span className={`text-sm ${isFuture && !isActive ? 'grayscale opacity-50' : ''}`}>{node.icon}</span>
+                  </div>
+
+                  {/* Label */}
+                  <div className="min-w-0">
+                    <p className={`text-xs font-medium leading-tight ${
+                      isCurrent ? 'text-indigo-300' : isPast ? 'text-gray-400' : 'text-gray-500 group-hover:text-gray-300'
+                    }`}>
+                      {node.label}
+                    </p>
+                    {isCurrent && (
+                      <span className="text-[9px] text-indigo-400 font-semibold">← Estás aquí</span>
+                    )}
+                    {isPast && (
+                      <span className="text-[9px] text-green-500/70">✓ Visitado</span>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+    </nav>
+  )
+}
+
+// ─── Modo CREAR — panel admin ─────────────────────────────────────────────
+function CreateSidebar({ pathname }: { pathname: string }) {
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {}
+    ADMIN_SECTIONS.forEach((sec) => { if (sec.defaultOpen) init[sec.key] = true })
+    return init
+  })
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {}
-    NAV.forEach((section) =>
-      section.items.forEach((item) => {
+    ADMIN_SECTIONS.forEach((sec) =>
+      sec.items.forEach((item) => {
         if (item.kind === 'group') {
           const active = item.children.some((c) => pathname.startsWith(c.href))
-          if (active) init[item.key] = true
+          if (active || item.defaultOpen) init[item.key] = true
         }
       }),
     )
     return init
   })
 
-  const toggleGroup = (key: string) =>
-    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }))
+  const toggleSection = (key: string) => setOpenSections((p) => ({ ...p, [key]: !p[key] }))
+  const toggleGroup   = (key: string) => setOpenGroups((p) => ({ ...p, [key]: !p[key] }))
+
+  return (
+    <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-1">
+      {ADMIN_SECTIONS.map((section) => {
+        const isOpen = !!openSections[section.key]
+        return (
+          <div key={section.key}>
+            {/* Encabezado de sección colapsable */}
+            <button
+              onClick={() => toggleSection(section.key)}
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-gray-300 transition-colors text-xs font-semibold uppercase tracking-widest"
+            >
+              <span>{section.icon}</span>
+              <span className="flex-1 text-left">{section.title}</span>
+              <span className={`text-gray-600 text-[10px] transition-transform duration-200 ${isOpen ? 'rotate-90' : ''}`}>›</span>
+            </button>
+
+            {isOpen && (
+              <div className="mt-0.5 space-y-0.5 mb-2">
+                {section.items.map((item) => {
+                  if (item.kind === 'group') {
+                    return (
+                      <GroupItem
+                        key={item.key}
+                        group={item}
+                        pathname={pathname}
+                        open={!!openGroups[item.key]}
+                        onToggle={() => toggleGroup(item.key)}
+                      />
+                    )
+                  }
+                  const leaf = item as NavLeaf
+                  return (
+                    <LeafItem
+                      key={leaf.href}
+                      item={leaf}
+                      active={pathname === leaf.href || pathname.startsWith(leaf.href + '/')}
+                    />
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </nav>
+  )
+}
+
+// ─── Sidebar principal ────────────────────────────────────────────────────
+export function Sidebar() {
+  const pathname = usePathname()
+  const [mode, setMode] = useState<'learn' | 'create'>('learn')
 
   return (
     <aside className="w-56 bg-surface border-r border-border flex flex-col h-full">
       {/* Logo */}
-      <div className="px-4 py-5 border-b border-border">
-        <span className="text-lg font-bold text-white">L</span>
-        <span className="text-sm font-semibold text-white ml-1">LangTracker</span>
-        <p className="text-[10px] text-gray-500 mt-0.5">Tu plataforma de idiomas</p>
+      <div className="px-4 py-4 border-b border-border">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center">
+            <span className="text-xs font-bold text-white">L</span>
+          </div>
+          <div>
+            <p className="text-sm font-bold text-white leading-none">LangTracker</p>
+            <p className="text-[9px] text-gray-500">Plataforma de idiomas</p>
+          </div>
+        </div>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-4">
-        {NAV.map((section) => (
-          <div key={section.title}>
-            <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-widest text-gray-600">
-              {section.title}
-            </p>
-            <div className="space-y-0.5">
-              {section.items.map((item) => {
-                if (item.kind === 'group') {
-                  return (
-                    <GroupItem
-                      key={item.key}
-                      group={item}
-                      pathname={pathname}
-                      open={!!openGroups[item.key]}
-                      onToggle={() => toggleGroup(item.key)}
-                    />
-                  )
-                }
-                const leaf = item as NavLeaf
-                return (
-                  <LeafItem
-                    key={leaf.href}
-                    item={leaf}
-                    active={pathname === leaf.href || pathname.startsWith(leaf.href + '/')}
-                  />
-                )
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
+      {/* Toggle Aprender / Crear */}
+      <div className="px-3 py-2.5 border-b border-border">
+        <div className="flex gap-1 p-0.5 bg-black/30 rounded-lg">
+          <button
+            onClick={() => setMode('learn')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
+              mode === 'learn'
+                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/50'
+                : 'text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            <span>🎮</span> Aprender
+          </button>
+          <button
+            onClick={() => setMode('create')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
+              mode === 'create'
+                ? 'bg-purple-600 text-white shadow-md shadow-purple-900/50'
+                : 'text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            <span>🛠</span> Crear
+          </button>
+        </div>
+      </div>
+
+      {/* Contenido según modo */}
+      {mode === 'learn' ? (
+        <LearnSidebar pathname={pathname} />
+      ) : (
+        <CreateSidebar pathname={pathname} />
+      )}
 
       {/* Cerrar sesión */}
       <div className="px-2 py-3 border-t border-border">
         <form action={signOut}>
           <button
             type="submit"
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-white transition-colors text-sm"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-red-400 transition-colors text-xs"
           >
             <span>🚪</span> Cerrar sesión
           </button>

@@ -65,6 +65,7 @@ const ADMIN_SECTIONS: AdminSection[] = [
         children: [
           { href: '/lingualab/lexiscan',        label: 'Mis Páginas',  icon: '📄' },
           { href: '/lingualab/lexiscan/upload',  label: 'Nueva Página', icon: '📸' },
+          { href: '/lingualab/lexiscan/admin',   label: 'Admin CRUD',   icon: '🗃️' },
         ],
       },
     ],

@@ -105,9 +105,9 @@ export async function GET() {
         // Estado
         status:         p.status,
         errorMessage:   p.errorMessage,
-        // Auditoría
-        createdAt:      p.createdAt,
-        updatedAt:      p.updatedAt,
+        // Auditoría (serializar a string — Drizzle devuelve Date objects)
+        createdAt:      p.createdAt instanceof Date ? p.createdAt.toISOString() : String(p.createdAt ?? ''),
+        updatedAt:      p.updatedAt instanceof Date ? p.updatedAt.toISOString() : String(p.updatedAt ?? ''),
         // Imagen y texto
         imageUrl:       p.imageUrl,
         rawTextPreview: p.rawText ? p.rawText.slice(0, 120) + (p.rawText.length > 120 ? '…' : '') : null,
@@ -115,7 +115,7 @@ export async function GET() {
         versionCount:   versions.length,
         latestVersion:  latestVer ? latestVer.version  : 0,
         latestSource:   latestVer ? latestVer.source    : null,
-        latestVersionAt: latestVer ? latestVer.createdAt : null,
+        latestVersionAt: latestVer?.createdAt instanceof Date ? latestVer.createdAt.toISOString() : (latestVer?.createdAt ?? null),
         // Conteos de contenido
         verbCount:      verbMap.get(p.id)    ?? 0,
         sentenceCount:  sentMap.get(p.id)    ?? 0,

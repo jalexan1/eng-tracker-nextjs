@@ -71,7 +71,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       .where(eq(english.lexiscanPages.id, pageId))
       .limit(1)
 
-    return NextResponse.json({ page: updated })
+    // Serializar fechas para el cliente
+    const page = updated ? {
+      ...updated,
+      createdAt: updated.createdAt instanceof Date ? updated.createdAt.toISOString() : String(updated.createdAt ?? ''),
+      updatedAt: updated.updatedAt instanceof Date ? updated.updatedAt.toISOString() : String(updated.updatedAt ?? ''),
+    } : null
+    return NextResponse.json({ page })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('[admin/pages/[id]] PATCH error:', msg)

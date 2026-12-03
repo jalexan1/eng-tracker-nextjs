@@ -76,7 +76,8 @@ function StatusBadge({ status }: { status: PageStatus }) {
   )
 }
 
-function shortId(id: string) {
+function shortId(id: string | null | undefined) {
+  if (!id || typeof id !== 'string') return '—'
   return id.slice(0, 8)
 }
 

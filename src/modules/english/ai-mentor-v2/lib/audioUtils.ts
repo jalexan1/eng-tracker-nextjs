@@ -27,7 +27,7 @@ export function float32ToWav(samples: Float32Array, sampleRate = 16000): Blob {
   // PCM data — clamp a 16-bit int
   let offset = 44
   for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]))
+    const s = Math.max(-1, Math.min(1, samples[i] as number))
     view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true)
     offset += 2
   }

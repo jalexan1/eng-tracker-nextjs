@@ -143,7 +143,7 @@ function update() {
   $('#steps').innerHTML = route.steps.map((s, i) => `<li class="${i < k ? 'ok' : i === k ? 'now' : ''}"><b>${esc(s.en)}</b><span>${esc(s.es)}</span></li>`).join('');
   $('#pct').textContent = pct + '%'; $('#pbar').style.width = pct + '%';
   $('#moves').textContent = moves; $('#errs').textContent = errs;
-  const nowEl = $('#steps .now'); if (nowEl && innerWidth > 900) nowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const nowEl = $('#steps .now'); if (nowEl) nowEl.scrollIntoView({ inline: 'nearest', behavior: 'smooth' });
 }
 function render(instant) {
   const p = $('#player');
@@ -219,12 +219,28 @@ document.addEventListener('keydown', e => {
   const t2 = $('#tab2'); if (t2.hidden || t2.style.display === 'none' || e.target.closest('input,select,textarea')) return;
   const a = KEY[e.key]; if (!a) return; e.preventDefault(); act(a);
 });
+/* ---------------- info drawer ---------------- */
+function openDrawer() {
+  const d = document.getElementById('infoDrawer');
+  if (d) d.classList.add('open');
+}
+function closeDrawer() {
+  const d = document.getElementById('infoDrawer');
+  if (d) d.classList.remove('open');
+}
+
 document.addEventListener('click', e => {
   const c = e.target.closest('[data-act]'); if (c) act(c.dataset.act);
-  const ch = e.target.closest('[data-r]'); if (ch) load(+ch.dataset.r);
+  const ch = e.target.closest('[data-r]');
+  if (ch) {
+    load(+ch.dataset.r);
+    openDrawer();
+    return;
+  }
+  const cl = e.target.closest('#closeDrawer'); if (cl) closeDrawer();
 });
-$('#winNext').addEventListener('click', () => load((ri + 1) % ROUTES.length));
-$('#winAgain').addEventListener('click', () => load(ri));
+$('#winNext').addEventListener('click', () => { load((ri + 1) % ROUTES.length); openDrawer(); });
+$('#winAgain').addEventListener('click', () => { load(ri); openDrawer(); });
 $('#restart').addEventListener('click', () => load(ri));
 $('#hear').addEventListener('click', () => say(route.steps[curStep()].en));
 $('#hearQ').addEventListener('click', () => say($('#q').textContent));

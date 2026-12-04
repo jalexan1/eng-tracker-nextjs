@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
-import { signOut } from '@/modules/auth/actions'
+import { logoutAction } from '@/modules/auth'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
 interface NavLeaf {
@@ -31,6 +31,7 @@ const LEARN_PATH: Array<{ href: string; label: string; icon: string; disabled?: 
   { href: '/dashboard',                    label: 'Base Camp',         icon: '🏕️' },
   { href: '/lingualab/lexiscan',           label: 'LexiScan',          icon: '🔍' },
   { href: '/lingualab/neonrun',            label: 'Neon Run English',  icon: '🌆' },
+  { href: '/lingualab/directions',         label: 'Directions',        icon: '🗺' },
   { href: '/english/decks',               label: 'Flashcards',        icon: '🃏' },
   { href: '/english/bbc',                 label: 'BBC Lessons',       icon: '📺' },
   { href: '/english/irregular-verbs',     label: 'Verb Quest',        icon: '⚡' },
@@ -376,7 +377,7 @@ export function Sidebar() {
 
       {/* Cerrar sesión */}
       <div className="px-2 py-3 border-t border-border">
-        <form action={signOut}>
+        <form action={logoutAction}>
           <button
             type="submit"
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-red-400 transition-colors text-xs"

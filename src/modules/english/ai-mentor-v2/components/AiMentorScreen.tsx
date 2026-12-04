@@ -180,7 +180,7 @@ export function AiMentorScreen() {
   }, [stop, stopSpeaking])
 
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col">
+    <div className="h-full min-h-[600px] bg-gray-950 flex flex-col rounded-2xl overflow-hidden -m-6">
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800/50">
         <div>

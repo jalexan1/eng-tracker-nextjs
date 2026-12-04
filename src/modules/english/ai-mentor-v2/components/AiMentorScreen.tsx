@@ -114,7 +114,7 @@ export function AiMentorScreen() {
 
       // Preparar burbuja de respuesta vacía para ir llenando
       streamingTextRef.current = ''
-      setMessages(prev => [...prev, { role: 'assistant', content: '' }])
+      setMessages(prev => [...prev, { role: 'assistant' as const, content: '' }])
       setIsStreaming(true)
       setOrbState('speaking')
 
@@ -146,7 +146,7 @@ export function AiMentorScreen() {
                 if (prev.length === 0) return prev
                 return [
                   ...prev.slice(0, -1),
-                  { role: 'assistant', content: fullText },
+                  { role: 'assistant' as const, content: fullText },
                 ]
               })
             }
@@ -226,7 +226,7 @@ export function AiMentorScreen() {
     onVolume: (rms) => setVolume(rms),
     onError: (err) => {
       console.error('[AudioCapture]', err)
-      setErrorMsg(err.message)
+      setErrorMsg(err)
       setOrbState('error')
     },
   })

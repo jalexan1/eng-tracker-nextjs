@@ -1,9 +1,15 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { AiMentorScreen } from '@/modules/english/ai-mentor-v2'
+import dynamic from 'next/dynamic'
 
 export const metadata = { title: 'AI Mentor v2 | LangTracker' }
+
+// SSR desactivado — AiMentorScreen usa AudioContext, Canvas y hooks de browser
+const AiMentorScreen = dynamic(
+  () => import('@/modules/english/ai-mentor-v2').then(m => m.AiMentorScreen),
+  { ssr: false }
+)
 
 export default async function AiMentorV2Page() {
   const cookieStore = cookies()

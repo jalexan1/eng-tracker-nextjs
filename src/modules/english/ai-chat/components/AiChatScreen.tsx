@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useRef, useCallback } from 'react'
-import { Send, Loader2, Bot, Copy, Check, AlertTriangle, Mic, MicOff, Volume2, Square } from 'lucide-react'
+import { Send, Loader2, Bot, Copy, Check, AlertTriangle, Mic, MicOff, Volume2, Square, ChevronDown, ChevronUp } from 'lucide-react'
 
 type Meta = {
   provider:  'groq' | 'gemini'
@@ -45,7 +45,8 @@ export function AiChatScreen() {
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState<string | null>(null)
   const [meta, setMeta]         = useState<Meta | null>(null)
-  const [copied, setCopied]     = useState(false)
+  const [copied, setCopied]         = useState(false)
+  const [showAdminError, setShowAdminError] = useState(false)
 
   // ── Estado voz ────────────────────────────────────────────────────────────
   const [voiceState, setVoiceState]     = useState<VoiceState>('idle')
@@ -303,10 +304,6 @@ export function AiChatScreen() {
   const isRecording = voiceState === 'recording'
   const isSpeaking  = voiceState === 'speaking'
 
-  const providerBadge = meta?.provider === 'groq'
-    ? { label: '⚡ Groq — LLaMA 3.1 70B', color: 'bg-purple-500/20 text-purple-300 border-purple-500/30' }
-    : { label: '✨ Gemini 1.5 Flash',      color: 'bg-blue-500/20 text-blue-300 border-blue-500/30' }
-
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
 
@@ -316,27 +313,12 @@ export function AiChatScreen() {
           <span className="text-3xl">🤖</span>
           <h1 className="text-2xl font-bold text-white">Asistente IA</h1>
         </div>
-        <p className="text-gray-400 text-sm">
-          IA con <strong className="text-purple-400">Groq (LLaMA 3.1 70B)</strong> como proveedor
-          principal y <strong className="text-blue-400">Gemini 1.5 Flash</strong> como respaldo.
-          Escribe o <strong className="text-green-400">habla</strong> para generar oraciones, explicar gramática y más.
-        </p>
-      </div>
-
-      {/* Provider badges */}
-      <div className="flex flex-wrap gap-2">
-        <span className="px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full text-xs font-medium border border-purple-500/30">
-          ⚡ Groq — 14 400 req/día gratis
-        </span>
-        <span className="px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-xs font-medium border border-blue-500/30">
-          ✨ Gemini — 60 req/min gratis
-        </span>
-        <span className="px-3 py-1 bg-green-500/20 text-green-300 rounded-full text-xs font-medium border border-green-500/30">
-          🎙️ Voz — Whisper + Orpheus TTS
-        </span>
-        <span className="px-3 py-1 bg-teal-500/20 text-teal-300 rounded-full text-xs font-medium border border-teal-500/30">
-          ✅ 100% Gratuito
-        </span>
+        {/* Admin info — oculto del UI:
+            IA con Groq (LLaMA 3.1 70B) como proveedor principal y Gemini 1.5 Flash como respaldo.
+            Escribe o habla para generar oraciones, explicar gramática y más.
+            Groq — 14 400 req/día gratis · Gemini — 60 req/min gratis
+            Voz — Whisper + Orpheus TTS · 100% Gratuito
+        */}
       </div>
 
       {/* Sugerencias rápidas */}
@@ -445,14 +427,26 @@ export function AiChatScreen() {
         </div>
       )}
 
-      {/* Error de voz */}
+      {/* Error de voz — panel admin al fondo */}
       {voiceState === 'error' && voiceError && (
-        <div className="flex items-start gap-3 bg-orange-500/10 border border-orange-500/30 rounded-xl p-4 text-orange-400 text-sm">
-          <MicOff className="w-5 h-5 mt-0.5 shrink-0" />
-          <div>
-            <p className="font-medium mb-1">Error de voz</p>
-            <p className="text-orange-300/80">{voiceError}</p>
-          </div>
+        <div className="mt-4 border border-gray-700 rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAdminError(v => !v)}
+            className="w-full flex items-center justify-between px-4 py-2 bg-gray-800/60 text-gray-500 hover:text-gray-300 text-xs transition-colors"
+          >
+            <span>🔧 Info técnica (admin)</span>
+            {showAdminError ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          </button>
+          {showAdminError && (
+            <div className="flex items-start gap-3 bg-orange-500/10 p-4 text-orange-400 text-sm">
+              <MicOff className="w-5 h-5 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-medium mb-1">Error de voz</p>
+                <p className="text-orange-300/80 text-xs break-all">{voiceError}</p>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -479,15 +473,13 @@ export function AiChatScreen() {
             <Bot className="w-4 h-4 text-indigo-400 shrink-0" />
             <span className="text-sm text-indigo-400 font-medium">Respuesta</span>
             {meta && (
-              <>
-                <span className={`ml-1 px-2 py-0.5 rounded-full text-xs border ${providerBadge.color}`}>
-                  {providerBadge.label}
-                </span>
-                <div className="ml-auto flex items-center gap-3 text-xs text-gray-500">
-                  {meta.tokens && <span>🔢 {meta.tokens} tokens</span>}
-                  <span>⏱️ {(meta.latencyMs / 1000).toFixed(1)}s</span>
-                </div>
-              </>
+              <div className="ml-auto flex items-center gap-3 text-xs text-gray-500">
+                {/* Admin info — proveedor y tokens ocultos del UI:
+                    provider={meta.provider} model={meta.model}
+                    tokens={meta.tokens} latency={meta.latencyMs}ms
+                */}
+                <span>⏱️ {(meta.latencyMs / 1000).toFixed(1)}s</span>
+              </div>
             )}
             <button
               onClick={handleCopy}

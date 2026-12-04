@@ -56,7 +56,7 @@ export function VoiceOrb({ state, volume = 0 }: VoiceOrbProps) {
 
       // Gradiente radial
       const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, baseRadius * pulseScale)
-      grad.addColorStop(0, color.replace(')', ', 1)').replace('rgba', 'rgba'))
+      grad.addColorStop(0, color.replace(/[\d.]+\)$/, '1)'))
       grad.addColorStop(0.6, color)
       grad.addColorStop(1, color.replace(/[\d.]+\)$/, '0)'))
 

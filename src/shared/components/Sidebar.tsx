@@ -37,6 +37,7 @@ const LEARN_PATH: Array<{ href: string; label: string; icon: string; disabled?: 
   { href: '/english/irregular-verbs',     label: 'Verb Quest',        icon: '⚡' },
   { href: '/english/videos',              label: 'Video Arena',       icon: '🎬' },
   { href: '/english/ai',                  label: 'AI Mentor',         icon: '🤖' },
+  { href: '/english/ai-v2',              label: 'AI Mentor v2',      icon: '🎙️' },
   { href: '/spanish',                     label: 'Español Zone',      icon: '🇪🇸', disabled: true, badge: 'Soon' },
 ]
 
@@ -78,6 +79,7 @@ const ADMIN_SECTIONS: AdminSection[] = [
       { href: '/english/bbc',          label: 'BBC Learning',  icon: '📺' },
       { href: '/english/decks',        label: 'Flashcards',    icon: '🃏' },
       { href: '/english/ai',           label: 'Asistente IA',  icon: '🤖' },
+      { href: '/english/ai-v2',        label: 'AI Mentor v2',  icon: '🎙️' },
       {
         kind: 'group',
         key:  'verbs-admin',

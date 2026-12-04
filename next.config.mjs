@@ -1,6 +1,9 @@
 //import type { NextConfig } from 'next'
 
 const nextConfig = {
+  // Garantiza que /games/neonrun/ siempre tenga trailing slash,
+  // lo que permite que las rutas relativas (game.js, iap.js) resuelvan correctamente.
+  trailingSlash: true,
   experimental: {
     typedRoutes: true,
   },

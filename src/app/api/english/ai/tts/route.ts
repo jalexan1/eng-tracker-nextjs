@@ -3,8 +3,8 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
 const GROQ_TTS_URL   = 'https://api.groq.com/openai/v1/audio/speech'
-const GROQ_TTS_MODEL = 'playai-tts'           // PlayAI TTS — disponible en Groq free tier
-const GROQ_TTS_VOICE = 'Fritz-PlayAI'          // Voz masculina clara en inglés
+const GROQ_TTS_MODEL = 'canopylabs/orpheus-v1-english'  // Orpheus TTS — reemplazo oficial de playai-tts
+const GROQ_TTS_VOICE = 'daniel'                         // Voz masculina clara en inglés
 
 // Límite de texto: Groq acepta hasta ~4096 tokens; usamos 2000 chars como límite conservador
 const MAX_TEXT_LENGTH = 2000

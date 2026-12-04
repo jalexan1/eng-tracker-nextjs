@@ -1,246 +1,302 @@
 'use client'
 
-import { useState, useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { VoiceOrb, type OrbState } from './VoiceOrb'
 import { TranscriptPanel, type Message } from './TranscriptPanel'
+import { StatusPill } from './StatusPill'
 import { useAudioCapture } from '../hooks/useAudioCapture'
 import { float32ToWav } from '../lib/audioUtils'
-import { MicOff, RotateCcw } from 'lucide-react'
 
-type MentorState = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error'
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
-const STATE_TO_ORB: Record<MentorState, OrbState> = {
-  idle: 'idle',
-  listening: 'listening',
-  thinking: 'thinking',
-  speaking: 'speaking',
-  error: 'error',
+function buildSystemPrompt() {
+  return `You are an AI English mentor.
+Your job is to help users practice English through natural conversation.
+Respond in 2-4 short sentences max. Use clear, simple language.
+Never use markdown. Be friendly and encouraging.
+Gently correct any grammar mistakes the user makes in a natural way.`
 }
 
+// ── Component ─────────────────────────────────────────────────────────────────
+
 export function AiMentorScreen() {
-  const [mentorState, setMentorState] = useState<MentorState>('idle')
-  const [volume, setVolume] = useState(0)
-  const [messages, setMessages] = useState<Message[]>([])
-  const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [showAdminError, setShowAdminError] = useState(false)
+  const [orbState, setOrbState]       = useState<OrbState>('idle')
+  const [messages, setMessages]       = useState<Message[]>([])
+  const [volume, setVolume]           = useState(0)
+  const [isStreaming, setIsStreaming]  = useState(false)
+  const [errorMsg, setErrorMsg]       = useState<string | null>(null)
 
-  const audioCtxRef = useRef<AudioContext | null>(null)
-  const currentSourceRef = useRef<AudioBufferSourceNode | null>(null)
+  // Audio refs
+  const audioCtxRef        = useRef<AudioContext | null>(null)
+  const currentSourceRef   = useRef<AudioBufferSourceNode | null>(null)
 
-  // Interrumpir reproducción actual
+  // AbortController — cancela fetches en vuelo al interrumpir
+  const abortCtrlRef       = useRef<AbortController | null>(null)
+
+  // Para construir respuesta streaming en tiempo real
+  const streamingTextRef   = useRef('')
+
+  // ── Interrumpir audio + cancelar fetch en vuelo ───────────────────────────
   const stopSpeaking = useCallback(() => {
-    currentSourceRef.current?.stop()
+    // Parar audio
+    try { currentSourceRef.current?.stop() } catch { /* ya parado */ }
     currentSourceRef.current = null
-  }, [])
 
-  // Cuando el VAD detecta fin de voz → enviar a STT → LLM → TTS
-  const handleSpeechEnd = useCallback(async (audioFloat32: Float32Array) => {
-    setMentorState('thinking')
+    // Cancelar fetch(es) en curso
+    abortCtrlRef.current?.abort()
+    abortCtrlRef.current = null
+
+    // Si se estaba haciendo streaming, fijar el texto hasta donde llegó
+    if (isStreaming) {
+      setMessages(prev => {
+        if (prev.length === 0) return prev
+        const last = prev[prev.length - 1]
+        if (last.role === 'assistant') {
+          return [...prev.slice(0, -1), { ...last, content: streamingTextRef.current || last.content }]
+        }
+        return prev
+      })
+      setIsStreaming(false)
+    }
+  }, [isStreaming])
+
+  // ── Fin de utterance del usuario → pipeline STT → LLM → TTS ─────────────
+  const handleSpeechEnd = useCallback(async (audio: Float32Array) => {
+    // Interrumpir cualquier respuesta en curso
     stopSpeaking()
 
+    setOrbState('thinking')
+    setErrorMsg(null)
+
+    // Nuevo AbortController para este turno
+    const ctrl = new AbortController()
+    abortCtrlRef.current = ctrl
+
     try {
-      // 1. STT
-      const wavBlob = float32ToWav(audioFloat32, 16000)
-      const sttForm = new FormData()
-      sttForm.append('audio', wavBlob, 'speech.wav')
+      // ── 1. STT ──────────────────────────────────────────────────────────
+      const wavBlob = float32ToWav(audio)
+      const formData = new FormData()
+      formData.append('audio', wavBlob, 'speech.wav')
 
       const sttRes = await fetch('/api/english/ai-v2/stt', {
         method: 'POST',
-        body: sttForm,
+        body: formData,
+        signal: ctrl.signal,
       })
-
-      if (!sttRes.ok) throw new Error(`STT error ${sttRes.status}`)
-      const { text: userText } = await sttRes.json()
+      if (!sttRes.ok) throw new Error(`STT ${sttRes.status}`)
+      const { text: userText } = await sttRes.json() as { text: string }
 
       if (!userText?.trim()) {
-        setMentorState('listening')
+        setOrbState('listening')
         return
       }
 
-      // Agregar mensaje del usuario al transcript
-      const userMsg: Message = {
-        id: crypto.randomUUID(),
-        role: 'user',
-        text: userText,
-        timestamp: Date.now(),
-      }
-      setMessages(prev => [...prev, userMsg])
+      // Agregar mensaje usuario
+      const updatedMessages: Message[] = [
+        ...messages,
+        { role: 'user', content: userText.trim() },
+      ]
+      setMessages(updatedMessages)
 
-      // 2. LLM — streaming
-      const history = [...messages, userMsg].map(m => ({
-        role: m.role,
-        content: m.text,
-      }))
-
+      // ── 2. LLM streaming ─────────────────────────────────────────────────
       const chatRes = await fetch('/api/english/ai-v2/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({
+          messages: updatedMessages,
+          systemPrompt: buildSystemPrompt(),
+        }),
+        signal: ctrl.signal,
       })
+      if (!chatRes.ok) throw new Error(`Chat ${chatRes.status}`)
+      if (!chatRes.body) throw new Error('No response body')
 
-      if (!chatRes.ok) throw new Error(`LLM error ${chatRes.status}`)
+      // Preparar burbuja de respuesta vacía para ir llenando
+      streamingTextRef.current = ''
+      setMessages(prev => [...prev, { role: 'assistant', content: '' }])
+      setIsStreaming(true)
+      setOrbState('speaking')
 
-      // Leer stream de texto
-      const reader = chatRes.body!.getReader()
+      const reader = chatRes.body.getReader()
       const decoder = new TextDecoder()
-      let assistantText = ''
-
-      const assistantMsgId = crypto.randomUUID()
-      setMessages(prev => [...prev, {
-        id: assistantMsgId,
-        role: 'assistant',
-        text: '',
-        timestamp: Date.now(),
-      }])
+      let fullText = ''
 
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
-        const chunk = decoder.decode(value)
-        // Parse SSE lines
-        for (const line of chunk.split('\n')) {
-          if (line.startsWith('data: ')) {
-            const data = line.slice(6)
-            if (data === '[DONE]') break
-            try {
-              const parsed = JSON.parse(data)
-              const delta = parsed.choices?.[0]?.delta?.content ?? ''
-              assistantText += delta
-              setMessages(prev => prev.map(m =>
-                m.id === assistantMsgId ? { ...m, text: assistantText } : m
-              ))
-            } catch { /* skip non-JSON lines */ }
-          }
+
+        const chunk = decoder.decode(value, { stream: true })
+        // Parsear SSE: "data: {...}\n\n"
+        const lines = chunk.split('\n')
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue
+          const data = line.slice(6).trim()
+          if (data === '[DONE]') break
+          try {
+            const parsed = JSON.parse(data) as {
+              choices?: Array<{ delta?: { content?: string } }>
+            }
+            const delta = parsed.choices?.[0]?.delta?.content ?? ''
+            if (delta) {
+              fullText += delta
+              streamingTextRef.current = fullText
+              // Actualizar último mensaje en tiempo real
+              setMessages(prev => {
+                if (prev.length === 0) return prev
+                return [
+                  ...prev.slice(0, -1),
+                  { role: 'assistant', content: fullText },
+                ]
+              })
+            }
+          } catch { /* chunk parcial */ }
         }
       }
 
-      // 3. TTS
-      setMentorState('speaking')
+      setIsStreaming(false)
+
+      // ── 3. TTS ───────────────────────────────────────────────────────────
+      if (!fullText.trim()) {
+        setOrbState('listening')
+        return
+      }
+
       const ttsRes = await fetch('/api/english/ai-v2/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: assistantText }),
+        body: JSON.stringify({ text: fullText }),
+        signal: ctrl.signal,
       })
+      if (!ttsRes.ok) {
+        const errBody = await ttsRes.text()
+        throw new Error(`TTS ${ttsRes.status}: ${errBody}`)
+      }
 
-      if (!ttsRes.ok) throw new Error(`TTS error ${ttsRes.status}`)
+      const arrayBuffer = await ttsRes.arrayBuffer()
 
-      const audioBuffer = await ttsRes.arrayBuffer()
-
-      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+      // AudioContext lazy init
+      if (!audioCtxRef.current) {
         audioCtxRef.current = new AudioContext()
       }
-      const decoded = await audioCtxRef.current.decodeAudioData(audioBuffer)
-      const source = audioCtxRef.current.createBufferSource()
+      const ctx = audioCtxRef.current
+      if (ctx.state === 'suspended') await ctx.resume()
+
+      const decoded = await ctx.decodeAudioData(arrayBuffer)
+      const source = ctx.createBufferSource()
       source.buffer = decoded
-      source.connect(audioCtxRef.current.destination)
+      source.connect(ctx.destination)
       currentSourceRef.current = source
+
       source.onended = () => {
         currentSourceRef.current = null
-        setMentorState('listening')
+        // Solo volver a listening si no fue interrumpido
+        if (abortCtrlRef.current === ctrl) {
+          setOrbState('listening')
+        }
       }
+
       source.start()
 
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error desconocido'
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        // Interrupción intencional — no es error
+        return
+      }
+      console.error('[AiMentor] pipeline error:', err)
+      const msg = err instanceof Error ? err.message : String(err)
       setErrorMsg(msg)
-      setMentorState('error')
+      setOrbState('error')
+      setIsStreaming(false)
     }
   }, [messages, stopSpeaking])
 
+  // ── useAudioCapture ───────────────────────────────────────────────────────
   const { state: captureState, start, stop } = useAudioCapture({
     onSpeechStart: () => {
-      if (mentorState === 'speaking') stopSpeaking()
-      setMentorState('listening')
+      // Interrupción real: usuario habla mientras AI responde
+      if (orbState === 'speaking' || orbState === 'thinking') {
+        stopSpeaking()
+      }
+      setOrbState('listening')
     },
-    onSpeechEnd: handleSpeechEnd,
+    onSpeechEnd: (audioData) => {
+      handleSpeechEnd(audioData)
+    },
     onVolume: (rms) => setVolume(rms),
     onError: (err) => {
-      setErrorMsg(err)
-      setMentorState('error')
+      console.error('[AudioCapture]', err)
+      setErrorMsg(err.message)
+      setOrbState('error')
     },
   })
 
-  const handleOrbClick = useCallback(() => {
-    if (mentorState === 'idle' || mentorState === 'error') {
-      setErrorMsg(null)
-      setMentorState('listening')
-      start()
-    } else if (mentorState === 'listening') {
+  // ── Toggle micrófono ──────────────────────────────────────────────────────
+  const handleOrbClick = useCallback(async () => {
+    if (captureState === 'active') {
       stop()
-      setMentorState('idle')
+      stopSpeaking()
+      setOrbState('idle')
+    } else {
+      setErrorMsg(null)
+      await start()
+      setOrbState('listening')
     }
-  }, [mentorState, start, stop])
+  }, [captureState, start, stop, stopSpeaking])
 
-  const handleReset = useCallback(() => {
-    stop()
-    stopSpeaking()
-    setMessages([])
-    setMentorState('idle')
-    setErrorMsg(null)
-  }, [stop, stopSpeaking])
+  // ── Render ────────────────────────────────────────────────────────────────
+  const isActive = captureState === 'active'
 
   return (
     <div className="h-full min-h-[600px] bg-gray-950 flex flex-col rounded-2xl overflow-hidden -m-6">
-      {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800/50">
-        <div>
-          <h1 className="text-white font-semibold text-lg">AI Mentor</h1>
-          <p className="text-gray-500 text-xs">v2.1.1 · Full-duplex</p>
-        </div>
-        <button
-          onClick={handleReset}
-          className="p-2 text-gray-500 hover:text-gray-300 transition-colors rounded-lg hover:bg-gray-800/50"
-          title="Nueva conversación"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </button>
-      </div>
 
-      {/* Transcript */}
+      {/* ── Header ───────────────────────────────────────────────────── */}
+      <header className="flex items-center justify-between px-5 py-3 border-b border-gray-800/60 flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="text-lg font-bold text-white tracking-tight">AI Mentor</span>
+          <span className="text-[10px] font-mono bg-indigo-900/60 text-indigo-300 px-1.5 py-0.5 rounded-full border border-indigo-800/50">
+            v2.1.1
+          </span>
+        </div>
+        <StatusPill state={orbState} />
+      </header>
+
+      {/* ── Transcript ───────────────────────────────────────────────── */}
       <TranscriptPanel
         messages={messages}
-        isThinking={mentorState === 'thinking'}
+        isThinking={orbState === 'thinking'}
+        isStreaming={isStreaming}
       />
 
-      {/* Orbe central */}
-      <div className="flex flex-col items-center py-8 gap-4">
-        <div onClick={handleOrbClick} className="cursor-pointer select-none">
-          <VoiceOrb
-            state={STATE_TO_ORB[mentorState]}
-            volume={volume}
-          />
-        </div>
-
-        {/* Instrucción cuando está escuchando */}
-        {mentorState === 'listening' && (
-          <p className="text-gray-500 text-xs text-center">
-            Habla cuando quieras · Para al silenciar
-          </p>
-        )}
-      </div>
-
-      {/* Panel admin de error */}
-      {mentorState === 'error' && errorMsg && (
-        <div className="mx-6 mb-6 border border-gray-700 rounded-xl overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowAdminError(v => !v)}
-            className="w-full flex items-center justify-between px-4 py-2 bg-gray-800/60 text-gray-500 hover:text-gray-300 text-xs transition-colors"
-          >
-            <span>🔧 Info técnica (admin)</span>
-            <span>{showAdminError ? '▲' : '▼'}</span>
-          </button>
-          {showAdminError && (
-            <div className="flex items-start gap-3 bg-red-500/10 p-4 text-red-400 text-sm">
-              <MicOff className="w-5 h-5 mt-0.5 shrink-0" />
-              <div>
-                <p className="font-medium mb-1">Error de voz</p>
-                <p className="text-red-300/80 text-xs break-all">{errorMsg}</p>
-              </div>
-            </div>
-          )}
+      {/* ── Error banner ─────────────────────────────────────────────── */}
+      {errorMsg && (
+        <div className="mx-4 mb-2 px-3 py-2 rounded-lg bg-red-950/60 border border-red-800/50 text-red-300 text-xs flex items-start gap-2">
+          <span className="mt-0.5">⚠</span>
+          <span className="line-clamp-2">{errorMsg}</span>
         </div>
       )}
+
+      {/* ── Orb area ─────────────────────────────────────────────────── */}
+      <div
+        className="flex flex-col items-center justify-center py-6 flex-shrink-0 cursor-pointer select-none"
+        onClick={handleOrbClick}
+        role="button"
+        aria-label={isActive ? 'Detener sesión' : 'Iniciar sesión de voz'}
+      >
+        <VoiceOrb state={orbState} volume={volume} />
+
+        {/* Botón start/stop */}
+        <button
+          className={`
+            mt-4 px-5 py-2 rounded-full text-sm font-semibold transition-all duration-200
+            ${isActive
+              ? 'bg-red-700 hover:bg-red-600 text-white'
+              : 'bg-indigo-600 hover:bg-indigo-500 text-white'}
+          `}
+          onClick={(e) => { e.stopPropagation(); handleOrbClick() }}
+        >
+          {isActive ? '■ Detener' : '● Iniciar sesión'}
+        </button>
+      </div>
     </div>
   )
 }

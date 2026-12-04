@@ -332,7 +332,7 @@ export function AiChatScreen() {
           ✨ Gemini — 60 req/min gratis
         </span>
         <span className="px-3 py-1 bg-green-500/20 text-green-300 rounded-full text-xs font-medium border border-green-500/30">
-          🎙️ Voz — Whisper + PlayAI TTS
+          🎙️ Voz — Whisper + Orpheus TTS
         </span>
         <span className="px-3 py-1 bg-teal-500/20 text-teal-300 rounded-full text-xs font-medium border border-teal-500/30">
           ✅ 100% Gratuito

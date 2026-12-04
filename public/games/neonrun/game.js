@@ -117,6 +117,7 @@ function drawWorld() {
 }
 
 /* ---------------- estado ---------------- */
+let zoomLevel = 1.0; // factor de zoom manual (multiplicador sobre el zoom automático)
 let ri = 0, route, pos, dir, maxIdx, moves, errs, busy = false, showTrail = false, doneSet = new Set();
 try { doneSet = new Set(JSON.parse(localStorage.getItem('gd-done') || '[]')); } catch (e) {}
 
@@ -154,7 +155,8 @@ function render(instant) {
   camera(instant);
 }
 function camera(instant) {
-  const w = vp.clientWidth, s = Math.max(.5, Math.min(1.1, w / 820));
+  const w = vp.clientWidth, autoS = Math.max(.5, Math.min(1.1, w / 820));
+  const s = Math.max(.3, Math.min(2.0, autoS * zoomLevel));
   world.classList.toggle('instant', !!instant);
   world.style.transform = `rotateX(${TILT}deg) scale(${s}) translate3d(${-(pos[0] + .5) * T}px,${-(pos[1] + .5) * T}px,0)`;
 }
@@ -246,6 +248,12 @@ $('#hear').addEventListener('click', () => say(route.steps[curStep()].en));
 $('#hearQ').addEventListener('click', () => say($('#q').textContent));
 $('#showTrail').addEventListener('change', e => { showTrail = e.target.checked; drawTrail(); });
 new ResizeObserver(() => route && camera(true)).observe(vp);
+
+/* ---------------- zoom + / − ---------------- */
+document.getElementById('zoomIn').addEventListener('click', () => { zoomLevel = Math.min(2.0, zoomLevel + 0.15); camera(true); });
+document.getElementById('zoomOut').addEventListener('click', () => { zoomLevel = Math.max(0.35, zoomLevel - 0.15); camera(true); });
+// Rueda del ratón sobre el viewport
+vp.addEventListener('wheel', e => { e.preventDefault(); zoomLevel = Math.max(0.35, Math.min(2.0, zoomLevel - e.deltaY * 0.001)); camera(true); }, { passive: false });
 
 /* ---------------- pestañas ---------------- */
 // El control de visibilidad de tabs lo maneja el script inline del HTML

@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation'
 import { createServerClient } from '@lib/supabase/server'
 import { Sidebar } from '@shared/components/Sidebar'
 import { Topbar } from '@shared/components/Topbar'
+import { SidebarProvider } from '@shared/components/SidebarContext'
+import { MainShell } from '@shared/components/MainShell'
 
 /**
  * Layout protegido. El middleware redirige antes de llegar aquí,
@@ -14,14 +16,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!user) redirect('/login')
 
   return (
-    <div className="flex h-screen overflow-hidden bg-gray-50">
-      <Sidebar />
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <Topbar userEmail={user.email} userAvatarUrl={user.user_metadata?.avatar_url} />
-        <main className="flex-1 overflow-y-auto p-6">
-          {children}
-        </main>
+    <SidebarProvider>
+      <div className="flex h-screen overflow-hidden bg-gray-50">
+        <Sidebar />
+        <div className="flex flex-1 flex-col overflow-hidden min-w-0">
+          <Topbar userEmail={user.email} userAvatarUrl={user.user_metadata?.avatar_url} />
+          <MainShell>
+            {children}
+          </MainShell>
+        </div>
       </div>
-    </div>
+    </SidebarProvider>
   )
 }

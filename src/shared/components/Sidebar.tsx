@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import { logoutAction } from '@/modules/auth'
+import { useSidebar } from './SidebarContext'
 
 // ─── Tipos ─────────────────────────────────────────────────────────────────
 interface NavLeaf {
@@ -328,63 +329,115 @@ function CreateSidebar({ pathname }: { pathname: string }) {
 export function Sidebar() {
   const pathname = usePathname()
   const [mode, setMode] = useState<'learn' | 'create'>('learn')
+  const { collapsed, toggle } = useSidebar()
 
   return (
-    <aside className="w-56 bg-surface border-r border-border flex flex-col h-full">
-      {/* Logo */}
-      <div className="px-4 py-4 border-b border-border">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center">
+    <aside
+      className={`${collapsed ? 'w-14' : 'w-56'} bg-surface border-r border-border flex flex-col h-full flex-shrink-0 transition-all duration-300 overflow-hidden`}
+    >
+      {/* Logo + botón colapso */}
+      <div className="px-3 py-4 border-b border-border flex items-center justify-between gap-2 flex-shrink-0">
+        {!collapsed && (
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center flex-shrink-0">
+              <span className="text-xs font-bold text-white">L</span>
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-white leading-none truncate">LangTracker</p>
+              <p className="text-[9px] text-gray-500 truncate">Plataforma de idiomas</p>
+            </div>
+          </div>
+        )}
+        {collapsed && (
+          <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center mx-auto">
             <span className="text-xs font-bold text-white">L</span>
           </div>
-          <div>
-            <p className="text-sm font-bold text-white leading-none">LangTracker</p>
-            <p className="text-[9px] text-gray-500">Plataforma de idiomas</p>
+        )}
+        <button
+          onClick={toggle}
+          title={collapsed ? 'Expandir menú' : 'Colapsar menú'}
+          className={`flex-shrink-0 p-1.5 rounded-lg text-gray-500 hover:bg-white/8 hover:text-gray-200 transition-colors ${collapsed ? 'mx-auto' : ''}`}
+        >
+          <svg
+            className={`w-4 h-4 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`}
+            fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7M18 19l-7-7 7-7" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Toggle Aprender / Crear — solo visible expandido */}
+      {!collapsed && (
+        <div className="px-3 py-2.5 border-b border-border flex-shrink-0">
+          <div className="flex gap-1 p-0.5 bg-black/30 rounded-lg">
+            <button
+              onClick={() => setMode('learn')}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
+                mode === 'learn'
+                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/50'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+            >
+              <span>🎮</span> Aprender
+            </button>
+            <button
+              onClick={() => setMode('create')}
+              className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
+                mode === 'create'
+                  ? 'bg-purple-600 text-white shadow-md shadow-purple-900/50'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+            >
+              <span>🛠</span> Crear
+            </button>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Toggle Aprender / Crear */}
-      <div className="px-3 py-2.5 border-b border-border">
-        <div className="flex gap-1 p-0.5 bg-black/30 rounded-lg">
-          <button
-            onClick={() => setMode('learn')}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
-              mode === 'learn'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/50'
-                : 'text-gray-500 hover:text-gray-300'
-            }`}
-          >
-            <span>🎮</span> Aprender
-          </button>
-          <button
-            onClick={() => setMode('create')}
-            className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md text-xs font-semibold transition-all duration-200 ${
-              mode === 'create'
-                ? 'bg-purple-600 text-white shadow-md shadow-purple-900/50'
-                : 'text-gray-500 hover:text-gray-300'
-            }`}
-          >
-            <span>🛠</span> Crear
-          </button>
-        </div>
-      </div>
+      {/* Íconos modo colapsado */}
+      {collapsed && (
+        <nav className="flex-1 overflow-y-auto py-3 flex flex-col items-center gap-1">
+          {LEARN_PATH.map((node) => {
+            const isActive = pathname === node.href || pathname.startsWith(node.href + '/')
+            if (node.disabled) return null
+            return (
+              <Link
+                key={node.href}
+                href={node.href as never}
+                title={node.label}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 text-base ${
+                  isActive
+                    ? 'bg-indigo-600/20 ring-1 ring-indigo-500/40'
+                    : 'hover:bg-white/6'
+                }`}
+              >
+                {node.icon}
+              </Link>
+            )
+          })}
+        </nav>
+      )}
 
-      {/* Contenido según modo */}
-      {mode === 'learn' ? (
-        <LearnSidebar pathname={pathname} />
-      ) : (
-        <CreateSidebar pathname={pathname} />
+      {/* Contenido expandido según modo */}
+      {!collapsed && (
+        mode === 'learn' ? (
+          <LearnSidebar pathname={pathname} />
+        ) : (
+          <CreateSidebar pathname={pathname} />
+        )
       )}
 
       {/* Cerrar sesión */}
-      <div className="px-2 py-3 border-t border-border">
+      <div className={`${collapsed ? 'px-1' : 'px-2'} py-3 border-t border-border flex-shrink-0`}>
         <form action={logoutAction}>
           <button
             type="submit"
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-red-400 transition-colors text-xs"
+            title="Cerrar sesión"
+            className={`${collapsed ? 'w-9 h-9 mx-auto' : 'w-full px-3'} flex items-center justify-center gap-2 py-2 rounded-lg text-gray-500 hover:bg-white/5 hover:text-red-400 transition-colors text-xs`}
           >
-            <span>🚪</span> Cerrar sesión
+            <span>🚪</span>
+            {!collapsed && 'Cerrar sesión'}
           </button>
         </form>
       </div>

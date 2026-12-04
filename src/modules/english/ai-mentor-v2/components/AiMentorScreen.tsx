@@ -52,7 +52,7 @@ export function AiMentorScreen() {
         if (prev.length === 0) return prev
         const last = prev[prev.length - 1]
         if (last.role === 'assistant') {
-          return [...prev.slice(0, -1), { ...last, content: streamingTextRef.current || last.content }]
+          return [...prev.slice(0, -1), { role: 'assistant' as const, content: streamingTextRef.current || last.content }]
         }
         return prev
       })

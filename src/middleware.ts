@@ -67,6 +67,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    // Excluir assets estáticos de Next.js, imágenes comunes,
+    // y toda la carpeta /games/ (HTML, JS, WASM, ONNX, etc.)
+    '/((?!_next/static|_next/image|favicon.ico|games/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|wasm|mjs|onnx)$).*)',
   ],
 }

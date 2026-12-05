@@ -4,17 +4,22 @@
 <meta charset="utf-8">
 <base href="/games/neonrun/">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Neon Run English</title>
+<title>Giving Directions</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-/* VOICE: callejero y animado, como una misión de juego de mundo abierto, pero claro para aprender.
-   IDEA: un mapa de misiones nocturnas; cada misión es una escena de ciudad con frases en inglés.
-   PICTURE: escenas de ciudad originales con parallax real por profundidad (img-auto-parallax).
-   COLOUR and TYPE: noche azul tinta, atardecer coral, acento amarillo taxi; Archivo Black + Archivo.
-   LAYOUT: misión destacada arriba, luego tarjetas de misión y un laboratorio de prueba con métricas. */
-:root{color-scheme:light dark;--bg:light-dark(#f4efe6,#0e1422);--panel:light-dark(#fffaf2,#161e30);--ink:light-dark(#141824,#eef1f7);--mute:light-dark(#5a6072,#9aa3b8);--line:light-dark(#e2d8c6,#26314a);--coral:#f25c54;--taxi:#ffcf3f;--deep:#0e1422}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f4efe6,#0e1422);
+  --panel:light-dark(#fffaf2,#161e30);
+  --ink:light-dark(#141824,#eef1f7);
+  --mute:light-dark(#5a6072,#9aa3b8);
+  --line:light-dark(#e2d8c6,#26314a);
+  --coral:#f25c54;--taxi:#ffcf3f;--deep:#0e1422;
+  --tilt:42deg;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3{font-family:"Archivo Black",Archivo,sans-serif;font-weight:400;line-height:1.05;text-wrap:balance;margin:0}
@@ -66,34 +71,116 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
 h2{font-size:clamp(30px,4vw,40px)}
 .drop{outline:3px dashed var(--taxi);outline-offset:-10px}
 
-/* ---------- tabs: ocultos siempre — Neon Run y Giving Directions son páginas separadas ---------- */
+/* ═══ TABS OCULTOS ═══ */
 .tabs{display:none!important}
 
-/* ---------- juego Giving Directions (layout sin panel lateral) ---------- */
-.gd{background:var(--deep);color:#eef1f7;min-height:calc(100vh - 0px);padding:12px max(3vw,12px) 16px;display:flex;flex-direction:column}
-.gd-stage{display:flex;flex-direction:column;flex:1;gap:8px}
-.gd-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
-.chip{min-width:44px;min-height:44px;border-radius:10px;border:1.5px solid #26314a;background:#161e30;color:#eef1f7;font:700 15px Archivo,sans-serif;cursor:pointer;transition:background .15s,border-color .15s}
-.chip.done{border-color:#2fbf71;color:#7ef0ae}.chip.on{background:var(--taxi);border-color:var(--taxi);color:#141824}
+/* ═══════════════════════════════════════════════════════
+   GIVING DIRECTIONS — layout dos columnas en ≥1024px
+═══════════════════════════════════════════════════════ */
+.gd{
+  background:var(--deep);
+  color:#eef1f7;
+  height:100vh;
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+  overflow:hidden;
+}
+
+/* Fila superior: chips de rutas */
+.gd-chips-row{
+  padding:8px 12px 0;
+  flex-shrink:0;
+}
+.gd-chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{
+  min-width:40px;min-height:40px;
+  border-radius:10px;
+  border:1.5px solid #26314a;
+  background:#161e30;
+  color:#eef1f7;
+  font:700 14px Archivo,sans-serif;
+  cursor:pointer;
+  transition:background .15s,border-color .15s;
+  padding:0 8px;
+}
+.chip.done{border-color:#2fbf71;color:#7ef0ae}
+.chip.on{background:var(--taxi);border-color:var(--taxi);color:#141824}
 .chip:focus-visible{outline:3px solid var(--taxi)}
-.viewport{position:relative;flex:1;min-height:280px;max-height:calc(100vh - 320px);border-radius:18px;overflow:hidden;perspective:1100px;perspective-origin:50% 30%;
- background:radial-gradient(120% 90% at 50% 0%,#3b2a5c 0%,#1a1f3a 45%,#0b1020 100%);border:1px solid #26314a}
+
+/* Área central: mapa + panel lateral */
+.gd-body{
+  display:grid;
+  grid-template-columns:1fr;
+  overflow:hidden;
+  min-height:0;
+}
+@media(min-width:1024px){
+  .gd-body{grid-template-columns:1fr 320px}
+}
+
+/* ── Columna mapa ── */
+.gd-map-col{
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  min-height:0;
+  position:relative;
+}
+
+.viewport{
+  position:relative;
+  flex:1;
+  min-height:200px;
+  overflow:hidden;
+  perspective:2200px;
+  perspective-origin:50% 28%;
+  background:radial-gradient(120% 90% at 50% 0%,#3b2a5c 0%,#1a1f3a 45%,#0b1020 100%);
+  border:1px solid #26314a;
+  cursor:grab;
+  user-select:none;
+}
+.viewport.grabbing{cursor:grabbing}
 .viewport.shake{animation:shake .4s}
 @keyframes shake{25%{transform:translateX(-8px)}50%{transform:translateX(7px)}75%{transform:translateX(-4px)}}
-.world{position:absolute;left:50%;top:62%;transform-origin:0 0;transform-style:preserve-3d;transition:transform .45s cubic-bezier(.3,.7,.3,1)}
+
+.world{
+  position:absolute;
+  left:50%;top:52%;
+  transform-origin:0 0;
+  transform-style:preserve-3d;
+  transition:transform .45s cubic-bezier(.3,.7,.3,1);
+}
 .world.instant,.player.instant{transition:none}
 .world *{transform-style:preserve-3d}
+
+/* Suelo y calles */
 .ground{position:absolute;left:0;top:0;background:#26324d;border-radius:10px;box-shadow:0 0 0 18px #1c2640}
 .road{position:absolute;background:#3a4157}
 .road.h{background:#3a4157 repeating-linear-gradient(90deg,transparent 0 18px,#ffcf3f 18px 34px,transparent 34px 52px) 0 50%/100% 3px no-repeat}
 .road.v{background:#3a4157 repeating-linear-gradient(180deg,transparent 0 18px,#ffcf3f 18px 34px,transparent 34px 52px) 50% 0/3px 100% no-repeat}
-.road.h{box-shadow:inset 0 4px 0 #59607a,inset 0 -4px 0 #59607a}.road.v{box-shadow:inset 4px 0 0 #59607a,inset -4px 0 0 #59607a}
+.road.h{box-shadow:inset 0 4px 0 #59607a,inset 0 -4px 0 #59607a}
+.road.v{box-shadow:inset 4px 0 0 #59607a,inset -4px 0 0 #59607a}
 .cross{position:absolute;background:#3a4157 repeating-linear-gradient(90deg,#eef1f7 0 5px,transparent 5px 10px) 50% 2px/70% 8px no-repeat}
-.sname{position:absolute;top:50%;transform:translateY(-50%);font:700 11px Archivo,sans-serif;color:#d7dcea;background:#2a3045;padding:1px 6px;border-radius:4px;white-space:nowrap;letter-spacing:.02em}
+
+/* Nombre de calle — estilo señal verde americano */
+.sname{
+  position:absolute;top:50%;transform:translateY(-50%);
+  font:700 10px Archivo,sans-serif;
+  color:#fff;
+  background:#2d6b3a;
+  border:2px solid #fff;
+  padding:2px 7px;border-radius:3px;
+  white-space:nowrap;letter-spacing:.04em;
+  box-shadow:0 2px 4px #0006;
+}
 .sname.vt{left:50%;transform:translate(-50%,-50%) rotate(-90deg)}
+
+/* Parque */
 .park{position:absolute;background:#3f9a5a radial-gradient(circle at 50% 50%,#58b673 0 22%,transparent 23%);border-radius:14px;box-shadow:inset 0 0 0 4px #2f7a45}
 .fountain{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:radial-gradient(circle,#bfeaff 0 30%,#4aa8e0 31% 60%,#cfd6e2 61%);animation:ripple 2.4s infinite}
 @keyframes ripple{50%{box-shadow:0 0 0 8px #4aa8e033}}
+
+/* Edificios 3D */
 .bld{position:absolute}
 .bld .f,.bld .roof{position:absolute;display:block}
 .bld .roof{inset:0;transform:translateZ(var(--z));background:var(--c);box-shadow:inset 0 0 0 3px #0002;border-radius:3px}
@@ -102,29 +189,81 @@ h2{font-size:clamp(30px,4vw,40px)}
 .bld .n{left:0;top:0;width:100%;height:var(--z);transform-origin:50% 0;transform:rotateX(90deg);background:var(--c);filter:brightness(.6)}
 .bld .e{right:0;top:0;width:var(--z);height:100%;transform-origin:100% 50%;transform:rotateY(90deg);background:var(--c);filter:brightness(.62)}
 .bld .w{left:0;top:0;width:var(--z);height:100%;transform-origin:0 50%;transform:rotateY(-90deg);background:var(--c);filter:brightness(.7)}
+
+/* Letreros — estilo billboard + señal de calle */
 .sign{position:absolute;width:0;height:0;transform:translateZ(var(--z));pointer-events:none}
-.sign span{position:absolute;left:0;bottom:4px;transform-origin:0 100%;transform:rotateX(-52deg) translateX(-50%);white-space:nowrap;
- font:700 12px Archivo,sans-serif;color:#141824;background:#fffaf2;padding:4px 8px;border-radius:6px;box-shadow:0 3px 8px #0006}
+.sign span{
+  position:absolute;left:0;bottom:6px;
+  transform-origin:0 100%;
+  transform:rotateX(calc(var(--tilt) * -1)) translateX(-50%);
+  white-space:nowrap;
+  font:700 11px Archivo,sans-serif;
+  color:#141824;
+  background:#fffaf2;
+  padding:3px 8px;
+  border-radius:5px;
+  box-shadow:0 3px 8px #0006;
+  border-bottom:3px solid var(--coral);
+}
+/* Letrero grande billboard para destinos */
+.sign.big span{
+  font-size:13px;
+  padding:5px 11px;
+  border-radius:7px;
+  border-bottom:4px solid var(--taxi);
+  background:#1a1f3a;
+  color:#ffcf3f;
+  box-shadow:0 4px 12px #0008,0 0 0 1px #ffcf3f44;
+}
+/* Señal destino resaltado */
+.sign.dest span{
+  background:var(--coral);
+  color:#fff;
+  border-bottom:4px solid #c0392b;
+  animation:destpulse 1.4s ease-in-out infinite;
+}
+@keyframes destpulse{50%{box-shadow:0 0 0 6px #f25c5444,0 4px 12px #0008}}
+
+/* Árboles */
 .tree{position:absolute;width:0;height:0}
-.tree i{position:absolute;left:-14px;bottom:0;width:28px;height:44px;transform-origin:50% 100%;transform:rotateX(-52deg);
- background:radial-gradient(circle at 50% 35%,#5fc27a 0 13px,transparent 14px),linear-gradient(#6b4a2f,#6b4a2f) 50% 100%/4px 16px no-repeat}
+.tree i{
+  position:absolute;left:-14px;bottom:0;width:28px;height:44px;
+  transform-origin:50% 100%;
+  transform:rotateX(calc(var(--tilt) * -1));
+  background:radial-gradient(circle at 50% 35%,#5fc27a 0 13px,transparent 14px),
+             linear-gradient(#6b4a2f,#6b4a2f) 50% 100%/4px 16px no-repeat;
+}
+
+/* Pins inicio / destino */
 .pin{position:absolute;width:0;height:0;z-index:3}
-.pin i{position:absolute;left:-30px;bottom:6px;width:60px;font:800 11px Archivo,sans-serif;font-style:normal;text-align:center;color:#141824;background:var(--coral);border-radius:8px;padding:5px 0;
- transform-origin:50% 100%;transform:rotateX(-52deg);animation:pin 1.2s ease-in-out infinite;box-shadow:0 6px 14px #0006}
+.pin i{
+  position:absolute;left:-30px;bottom:6px;width:60px;
+  font:800 11px Archivo,sans-serif;font-style:normal;text-align:center;
+  color:#141824;background:var(--coral);border-radius:8px;padding:5px 0;
+  transform-origin:50% 100%;
+  transform:rotateX(calc(var(--tilt) * -1));
+  animation:pin 1.2s ease-in-out infinite;box-shadow:0 6px 14px #0006;
+}
 .pin.start i{background:#7ec3e6;animation:none}
 .pin::after{content:"";position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;border:3px solid var(--coral);animation:ring 1.2s infinite}
 .pin.start::after{border-color:#7ec3e6;animation:none;opacity:.7}
-@keyframes pin{50%{transform:rotateX(-52deg) translateY(-8px)}}
+@keyframes pin{50%{transform:rotateX(calc(var(--tilt) * -1)) translateY(-8px)}}
 @keyframes ring{from{transform:scale(.6);opacity:1}to{transform:scale(1.3);opacity:0}}
+
+/* Camino */
 #trail i{position:absolute;width:12px;height:12px;margin:-6px;border-radius:50%;background:#ffcf3f88}
+
+/* Personaje */
 .player{position:absolute;width:0;height:0;transition:left .28s ease-out,top .28s ease-out;z-index:5}
 .facing{position:absolute;left:0;top:0;width:58px;height:58px;transition:transform .22s;background:#ffcf3f;
  clip-path:polygon(50% 0,82% 48%,62% 44%,62% 100%,38% 100%,38% 44%,18% 48%);filter:drop-shadow(0 0 6px #ffcf3f)}
-.hero{position:absolute;left:-20px;bottom:0;width:40px;height:64px;transform-origin:50% 100%;transform:rotateX(-52deg)}
+.hero{position:absolute;left:-20px;bottom:0;width:40px;height:64px;transform-origin:50% 100%;transform:rotateX(calc(var(--tilt) * -1))}
 .hero svg{width:100%;height:100%;display:block;filter:drop-shadow(0 3px 3px #0008)}
 .hero.walk svg{animation:hop .28s ease-out}.hero.bump svg{animation:bump .3s}
 @keyframes hop{40%{transform:translateY(-7px)}}
 @keyframes bump{30%{transform:translateX(-5px) rotate(-6deg)}60%{transform:translateX(4px) rotate(4deg)}}
+
+/* Popups y toast */
 .pop{position:absolute;left:50%;top:30%;z-index:25;pointer-events:none;transform:translate(-50%,-50%);width:max-content;max-width:90%}
 .pop span{display:none;text-align:center;font:800 clamp(17px,2.4vw,22px) Archivo,sans-serif;padding:12px 22px;border-radius:14px;box-shadow:0 10px 30px #0008;animation:popin .3s cubic-bezier(.2,1.4,.4,1)}
 .pop.show span{display:block}
@@ -132,142 +271,314 @@ h2{font-size:clamp(30px,4vw,40px)}
 .pop.good span{background:#2fbf71;color:#06140c}.pop.bad span{background:var(--coral);color:#fff}.pop.turn span{background:#fffaf2;color:#141824;font-size:16px;padding:8px 16px}
 .toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-20px);background:#2fbf71;color:#06140c;font-weight:700;padding:8px 16px;border-radius:99px;opacity:0;transition:.25s;pointer-events:none;z-index:20;white-space:nowrap}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+@keyframes popin{from{transform:scale(.7);opacity:0}}
+
+/* Pantalla de victoria */
 .win{position:absolute;inset:0;z-index:30;display:grid;place-items:center;background:#0b1020aa;backdrop-filter:blur(3px);padding:16px}
 .win[hidden]{display:none}
 .win-card{background:#fffaf2;color:#141824;border-radius:18px;padding:26px 24px;max-width:440px;text-align:center;animation:popin .35s cubic-bezier(.2,1.4,.4,1)}
 .win-card h3{font-size:34px;margin:4px 0 10px}.stars{font-size:34px;color:#f2a900;letter-spacing:4px}
 .win-en{font-weight:700;margin:0 0 4px}.win-es{color:#5a6072;margin:0 0 10px;font-size:15px}.win-st{font-size:14px;color:#5a6072}
-@keyframes popin{from{transform:scale(.7);opacity:0}}
 
-/* ---------- controles de dirección (70% más compactos) ---------- */
-.pad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:6px}
-.pad button{min-height:42px;border-radius:10px;border:1px solid #26314a;background:#161e30;color:#fff;font:700 16px Archivo,sans-serif;cursor:pointer;display:grid;place-items:center;line-height:1.1;padding:4px 2px}
-.pad button small{font-size:10px;font-weight:600;color:#9aa3b8}
-.pad button:active{background:#26314a}.pad button:focus-visible{outline:3px solid var(--taxi)}
-.gd-help{font-size:12px;color:#9aa3b8;margin:2px 0 0}
-kbd{display:inline-block;min-width:22px;text-align:center;padding:1px 5px;border-radius:5px;background:#26314a;color:#fff;font:700 12px Archivo,sans-serif}
+/* ── Controles flotantes sobre el mapa ── */
+.map-controls{
+  position:absolute;right:10px;bottom:10px;z-index:10;
+  display:flex;flex-direction:column;gap:4px;
+}
+.map-controls-top{
+  position:absolute;left:10px;top:10px;z-index:10;
+  display:flex;flex-direction:column;gap:4px;
+}
+.mc-btn{
+  width:36px;height:36px;border-radius:10px;
+  border:1px solid #26314a;background:#161e30cc;
+  color:#eef1f7;font:700 18px Archivo,sans-serif;
+  cursor:pointer;display:grid;place-items:center;
+  line-height:1;backdrop-filter:blur(4px);
+  transition:background .15s;
+  padding:0;
+}
+.mc-btn:hover{background:#26314a}
+.mc-btn:active{background:#3a4668}
+.mc-btn:focus-visible{outline:3px solid var(--taxi)}
+.mc-btn.active{background:var(--taxi);color:#141824;border-color:var(--taxi)}
+.mc-btn.sm{font-size:13px;width:32px;height:32px}
 
-/* ---------- zoom controls ---------- */
-.zoom-bar{position:absolute;bottom:12px;right:12px;z-index:10;display:flex;flex-direction:column;gap:4px}
-.zoom-btn{width:36px;height:36px;border-radius:10px;border:1px solid #26314a;background:#161e30cc;color:#eef1f7;font:700 20px Archivo,sans-serif;cursor:pointer;display:grid;place-items:center;line-height:1;backdrop-filter:blur(4px);transition:background .15s}
-.zoom-btn:hover{background:#26314a}.zoom-btn:active{background:#3a4668}
-.zoom-btn:focus-visible{outline:3px solid var(--taxi)}
+/* Brújula */
+.compass-widget{
+  position:absolute;left:10px;bottom:10px;z-index:10;
+  width:48px;height:48px;
+  border-radius:50%;
+  background:#161e30cc;
+  border:1px solid #26314a;
+  backdrop-filter:blur(4px);
+  display:grid;place-items:center;
+}
+.compass-widget svg{width:34px;height:34px}
 
-/* ---------- Info drawer: panel de pregunta horizontal debajo del mapa ---------- */
-.info-drawer{background:#111828;border:1px solid #26314a;border-radius:14px;overflow:hidden;transition:max-height .3s ease,opacity .3s ease,padding .3s ease;max-height:0;opacity:0;padding:0 16px}
+/* ── Columna panel misión (siempre visible ≥1024px) ── */
+.gd-panel{
+  display:none;
+  flex-direction:column;
+  background:#111828;
+  border-left:1px solid #26314a;
+  overflow-y:auto;
+  padding:14px 14px 10px;
+  gap:12px;
+}
+@media(min-width:1024px){
+  .gd-panel{display:flex}
+}
+
+.panel-route{font-size:12px;color:#9aa3b8;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.panel-q strong{display:block;font-size:16px;line-height:1.35;color:#eef1f7;font-family:"Archivo Black",sans-serif}
+.panel-q span{display:block;font-size:12px;color:#9aa3b8;margin-top:3px}
+
+.panel-prog{display:flex;align-items:center;gap:8px}
+.panel-prog-bar{flex:1;height:7px;border-radius:9px;background:#1f2d45;overflow:hidden}
+.panel-prog-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--coral),var(--taxi));transition:width .35s}
+.panel-pct{font:400 18px "Archivo Black",sans-serif;color:var(--taxi);white-space:nowrap;min-width:42px;text-align:right}
+
+.panel-stats{display:flex;gap:12px;font-size:12px;color:#9aa3b8}
+.panel-stats b{color:#eef1f7}
+
+.panel-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;counter-reset:st}
+.panel-steps li{
+  padding:8px 10px 8px 32px;
+  border-radius:10px;border:1px solid #26314a;
+  background:#121a2b;font-size:12px;
+  position:relative;
+}
+.panel-steps li::before{
+  content:counter(st);counter-increment:st;
+  position:absolute;left:8px;top:8px;
+  width:17px;height:17px;border-radius:50%;
+  display:grid;place-items:center;
+  font-size:10px;font-weight:700;
+  background:#26314a;color:#9aa3b8;
+}
+.panel-steps li b{display:block;color:#eef1f7;line-height:1.3}
+.panel-steps li span{display:block;color:#9aa3b8;font-size:11px;margin-top:2px}
+.panel-steps li.now{background:#2a2410;border-color:var(--taxi)}
+.panel-steps li.now::before{background:var(--taxi);color:#141824}
+.panel-steps li.ok{opacity:.5}
+.panel-steps li.ok::before{content:"✓";background:#2fbf71;color:#08140d}
+
+.panel-actions{display:flex;gap:6px;flex-wrap:wrap}
+.btn.xs{min-height:34px;padding:4px 10px;font-size:12px;border-radius:8px}
+.panel-checks{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#9aa3b8}
+.chk{display:flex;gap:8px;align-items:center;cursor:pointer}
+.chk input{width:16px;height:16px;accent-color:var(--taxi)}
+.panel-hint{font-size:12px;color:#9aa3b8;background:#0d1424;border-radius:8px;padding:8px 10px;border-left:3px solid var(--taxi)}
+
+/* ── Fila inferior: pad de dirección + ayuda ── */
+.gd-bottom{
+  padding:6px 12px 8px;
+  display:flex;
+  flex-direction:column;
+  gap:4px;
+  flex-shrink:0;
+}
+
+/* Info drawer (móvil < 1024px) */
+.info-drawer{
+  background:#111828;border:1px solid #26314a;
+  border-radius:14px;overflow:hidden;
+  transition:max-height .3s ease,opacity .3s ease,padding .3s ease;
+  max-height:0;opacity:0;padding:0 16px;
+  display:none; /* visible solo en móvil */
+}
+@media(max-width:1023px){.info-drawer{display:block}}
 .info-drawer.open{max-height:420px;opacity:1;padding:14px 16px}
 .info-drawer-inner{display:grid;gap:10px}
-/* Fila superior: pregunta + botones audio */
 .id-top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .id-question{flex:1;min-width:200px}
 .id-question strong{display:block;font-size:clamp(15px,2vw,18px);line-height:1.3;color:#eef1f7;font-family:"Archivo Black",sans-serif}
 .id-question span{display:block;font-size:13px;color:#9aa3b8;margin-top:2px}
 .id-actions{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;align-items:flex-start}
-.btn.xs{min-height:36px;padding:5px 10px;font-size:13px;border-radius:8px}
-/* Fila progreso */
 .id-prog{display:flex;align-items:center;gap:10px}
 .id-prog-bar{flex:1;height:8px;border-radius:9px;background:#1f2d45;overflow:hidden}
 .id-prog-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--coral),var(--taxi));transition:width .35s}
 .id-pct{font:400 20px "Archivo Black",sans-serif;color:var(--taxi);white-space:nowrap;min-width:46px;text-align:right}
 .id-stats{display:flex;gap:16px;font-size:13px;color:#9aa3b8}
 .id-stats b{color:#eef1f7}
-/* Pasos horizontales */
-.id-steps{list-style:none;margin:0;padding:0;display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#26314a transparent}
+.id-steps{list-style:none;margin:0;padding:0;display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin;scrollbar-color:#26314a transparent;counter-reset:st}
 .id-steps li{flex:0 0 auto;padding:8px 12px;border-radius:10px;border:1px solid #26314a;background:#121a2b;font-size:13px;min-width:160px;max-width:220px;white-space:normal;position:relative;padding-left:30px}
 .id-steps li::before{content:counter(st);counter-increment:st;position:absolute;left:8px;top:8px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:#26314a;color:#9aa3b8}
-.id-steps{counter-reset:st}
 .id-steps li b{display:block;color:#eef1f7;line-height:1.3}.id-steps li span{display:block;color:#9aa3b8;font-size:12px;margin-top:2px}
 .id-steps li.now{background:#2a2410;border-color:var(--taxi)}.id-steps li.now::before{background:var(--taxi);color:#141824}
 .id-steps li.ok{opacity:.55}.id-steps li.ok::before{content:"✓";background:#2fbf71;color:#08140d}
-/* Checks (opciones) */
 .id-checks{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#9aa3b8;align-items:center}
-.chk{display:flex;gap:8px;align-items:center;min-height:32px;cursor:pointer}
-.chk input{width:18px;height:18px;accent-color:var(--taxi)}
-/* Botón cerrar drawer */
 .id-close{background:none;border:0;color:#9aa3b8;cursor:pointer;font-size:18px;padding:4px 6px;border-radius:6px;line-height:1;float:right;margin-top:-2px;margin-right:-4px}
 .id-close:hover{color:#eef1f7;background:#26314a}
 
+/* Pad de dirección compacto */
+.pad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.pad button{
+  min-height:42px;border-radius:10px;
+  border:1px solid #26314a;background:#161e30;
+  color:#fff;font:700 15px Archivo,sans-serif;
+  cursor:pointer;display:grid;place-items:center;
+  line-height:1.1;padding:3px 2px;
+}
+.pad button small{font-size:10px;font-weight:600;color:#9aa3b8}
+.pad button:active{background:#26314a}
+.pad button:focus-visible{outline:3px solid var(--taxi)}
+
+.gd-help{font-size:11px;color:#9aa3b8;margin:0}
+kbd{display:inline-block;min-width:20px;text-align:center;padding:1px 4px;border-radius:5px;background:#26314a;color:#fff;font:700 11px Archivo,sans-serif}
+
+/* Zoom bar (también usada como modo follow) */
+.zoom-bar{position:absolute;bottom:12px;right:12px;z-index:10;display:flex;flex-direction:column;gap:4px}
+.zoom-btn{width:36px;height:36px;border-radius:10px;border:1px solid #26314a;background:#161e30cc;color:#eef1f7;font:700 20px Archivo,sans-serif;cursor:pointer;display:grid;place-items:center;line-height:1;backdrop-filter:blur(4px);transition:background .15s}
+.zoom-btn:hover{background:#26314a}.zoom-btn:active{background:#3a4668}
+.zoom-btn:focus-visible{outline:3px solid var(--taxi)}
+.zoom-btn.active{background:var(--taxi);color:#141824;border-color:var(--taxi)}
+
+/* Responsive reducido */
 @media(max-width:600px){.id-top{flex-direction:column}.id-actions{flex-direction:row}}
-@media(prefers-reduced-motion:reduce){.world,.player,.facing{transition:none}.pin i,.pin::after,.fountain{animation:none}.info-drawer{transition:none}}
+@media(prefers-reduced-motion:reduce){
+  .world,.player,.facing{transition:none}
+  .pin i,.pin::after,.fountain{animation:none}
+  .info-drawer{transition:none}
+  .bar i,.id-prog-bar i,.panel-prog-bar i{transition:none}
+}
 @media(max-width:860px){.hero .wrap{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.bar i,.id-prog-bar i{transition:none}}
 </style>
 </head>
 <body>
-<!-- nav.tabs ocultado por CSS — Neon Run y Giving Directions son páginas separadas en el menú de la app -->
+<!-- nav.tabs ocultado por CSS -->
 <nav class="tabs" aria-label="Prototipos" aria-hidden="true">
-  <a href="#neon" aria-current="page"><b>1</b> Neon Run English</a>
+  <a href="#neon"><b>1</b> Neon Run English</a>
   <a href="#mapa"><b>2</b> Giving Directions</a>
 </nav>
+
+<!-- ══ TAB 1: Neon Run ══ -->
 <div id="tab1">
 <header class="hero band">
   <div class="wrap">
     <div>
       <span class="pill"><span class="dot" id="gpuDot"></span><span id="gpuTxt">Revisando WebGPU…</span></span>
       <h1 style="margin-top:16px">Neon Run <span>English</span></h1>
-      <p>Cuatro misiones en una ciudad nocturna para practicar inglés de la calle: pedir direcciones, manejar, hacer planes y pedir comida. Pasa el mouse sobre cada escena para ver el efecto de profundidad.</p>
+      <p>Cuatro misiones en una ciudad nocturna para practicar inglés de la calle.</p>
       <div class="row">
         <a class="btn" href="#misiones" style="text-decoration:none">Empezar misiones</a>
         <label class="btn ghost" for="heroFile">Probar con tu imagen</label>
         <input type="file" id="heroFile" accept="image/*">
       </div>
     </div>
-    <div class="fig" id="heroFig"><img-auto-parallax id="hero" alt="Escena de ciudad nocturna con avenida y letreros de neón" idle="sway" strength="0.05" defocus="0.25" refocus></img-auto-parallax></div>
+    <div class="fig" id="heroFig"><img-auto-parallax id="hero" alt="Escena de ciudad nocturna" idle="sway" strength="0.05" defocus="0.25" refocus></img-auto-parallax></div>
   </div>
 </header>
-
 <main>
   <section class="band" id="misiones"><div class="wrap">
     <h2>Misiones</h2>
-    <p style="color:var(--mute);max-width:64ch">Cada misión trae vocabulario, una frase clave y un reto. Con «Usar mi imagen» puedes reemplazar la escena por una captura tuya, por ejemplo de un juego, y ver cómo responde el efecto.</p>
+    <p style="color:var(--mute);max-width:64ch">Cada misión trae vocabulario, una frase clave y un reto.</p>
     <div class="missions" id="missions"></div>
   </div></section>
-
   <section class="band lab" id="lab"><div class="wrap">
     <h2>Laboratorio de la prueba</h2>
-    <p style="color:var(--mute);max-width:64ch">Aquí se mide lo que cuesta el efecto en tu equipo: cuánto se descarga, cuánto tarda en estar listo cada imagen y qué tal se ve la profundidad que estima el modelo.</p>
+    <p style="color:var(--mute);max-width:64ch">Mide el costo del efecto en tu equipo.</p>
     <div class="grid">
       <div class="stat"><small>Descarga del modelo</small><strong id="dl">—</strong><div class="bar"><i id="dlBar"></i></div></div>
       <div class="stat"><small>Modelo listo en</small><strong id="mt">—</strong><small id="mName">Modelo: —</small></div>
       <div class="stat"><small>Imágenes con efecto activo</small><strong id="rc">0 / 5</strong><small id="avg">Promedio por imagen: —</small></div>
       <div class="stat ctl"><label for="model">Modelo de profundidad</label>
-        <select id="model"><option value="da">Depth Anything V2 small (19 MB, más preciso)</option><option value="fd">FastDepth (5 MB, más rápido)</option></select></div>
-      <div class="stat ctl"><label for="str">Intensidad del parallax: <span id="strV">0.05</span></label><input type="range" id="str" min="0" max="0.15" step="0.01" value="0.05"></div>
+        <select id="model"><option value="da">Depth Anything V2 small (19 MB)</option><option value="fd">FastDepth (5 MB)</option></select></div>
+      <div class="stat ctl"><label for="str">Intensidad: <span id="strV">0.05</span></label><input type="range" id="str" min="0" max="0.15" step="0.01" value="0.05"></div>
       <div class="stat ctl"><label for="view">Qué mostrar</label>
-        <select id="view"><option value="image">La foto con efecto</option><option value="depth">El mapa de profundidad (cerca = claro)</option></select></div>
+        <select id="view"><option value="image">La foto con efecto</option><option value="depth">Mapa de profundidad</option></select></div>
     </div>
-    <p class="note">Las escenas son ilustraciones originales generadas en tu navegador. El runtime de ONNX (28,7 MB) y el modelo se descargan una sola vez por visita. Sin WebGPU, las imágenes se muestran planas y la página sigue funcionando.</p>
+    <p class="note">Las escenas son ilustraciones originales. El runtime de ONNX (28,7 MB) y el modelo se descargan una sola vez por visita.</p>
   </div></section>
 </main>
 </div>
 
-<!-- Giving Directions: sección sin panel lateral, solo chips + mapa + controles + drawer info -->
+<!-- ══ TAB 2: Giving Directions ══ -->
 <section id="tab2" class="gd" hidden>
-  <div class="gd-stage">
-    <!-- Chips de rutas (siempre visibles, clic abre el info drawer) -->
-    <div class="gd-chips" id="chips" aria-label="Rutas"></div>
 
-    <!-- Mapa 3D -->
-    <div class="viewport" id="viewport"><div class="world" id="world"></div>
-      <div class="toast" id="toast" role="status"></div>
-      <div class="pop" id="pop" aria-live="polite"></div>
-      <div class="zoom-bar">
-        <button class="zoom-btn" id="zoomIn" aria-label="Acercar" title="Acercar (+)">+</button>
-        <button class="zoom-btn" id="zoomOut" aria-label="Alejar" title="Alejar (−)">−</button>
-      </div>
-      <div class="win" id="win" hidden>
-        <div class="win-card" role="dialog" aria-labelledby="winH">
-          <div class="stars" id="winStars"></div><h3 id="winH">You made it!</h3>
-          <p class="win-en" id="winTxt"></p><p class="win-es" id="winEs"></p><p class="win-st" id="winStats"></p>
-          <div class="row" style="justify-content:center">
-            <button class="btn" id="winNext">Siguiente ruta</button>
-            <button class="btn ghost" id="winAgain">Repetir</button>
+  <!-- Fila chips de rutas -->
+  <div class="gd-chips-row">
+    <div class="gd-chips" id="chips" aria-label="Rutas"></div>
+  </div>
+
+  <!-- Área central: mapa + panel lateral -->
+  <div class="gd-body">
+
+    <!-- Columna mapa -->
+    <div class="gd-map-col">
+      <div class="viewport" id="viewport">
+        <div class="world" id="world"></div>
+        <div class="toast" id="toast" role="status"></div>
+        <div class="pop" id="pop" aria-live="polite"></div>
+
+        <!-- Brújula -->
+        <div class="compass-widget" id="compassWidget" title="Brújula">
+          <svg viewBox="0 0 34 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="17" cy="17" r="16" stroke="#26314a" stroke-width="1.5"/>
+            <text x="17" y="6.5" text-anchor="middle" font-size="6" font-family="Archivo" font-weight="700" fill="#f25c54">N</text>
+            <text x="17" y="31" text-anchor="middle" font-size="6" font-family="Archivo" font-weight="700" fill="#9aa3b8">S</text>
+            <text x="6" y="19" text-anchor="middle" font-size="6" font-family="Archivo" font-weight="700" fill="#9aa3b8">W</text>
+            <text x="28.5" y="19" text-anchor="middle" font-size="6" font-family="Archivo" font-weight="700" fill="#9aa3b8">E</text>
+            <polygon id="compassNeedle" points="17,9 15.3,17 17,15.5 18.7,17" fill="#f25c54"/>
+            <polygon id="compassNeedleS" points="17,25 15.3,17 17,18.5 18.7,17" fill="#9aa3b8"/>
+          </svg>
+        </div>
+
+        <!-- Controles zoom + modo seguir + ver todo -->
+        <div class="zoom-bar">
+          <button class="zoom-btn" id="zoomIn" aria-label="Acercar" title="Acercar (+)">+</button>
+          <button class="zoom-btn" id="zoomOut" aria-label="Alejar" title="Alejar (−)">−</button>
+          <button class="zoom-btn active" id="followBtn" aria-label="Modo seguir personaje" title="Seguir personaje (F)" style="font-size:14px">⌖</button>
+          <button class="zoom-btn" id="fitBtn" aria-label="Ver todo el mapa" title="Ver todo (V)" style="font-size:14px">⤢</button>
+        </div>
+
+        <!-- Pantalla de victoria -->
+        <div class="win" id="win" hidden>
+          <div class="win-card" role="dialog" aria-labelledby="winH">
+            <div class="stars" id="winStars"></div><h3 id="winH">You made it!</h3>
+            <p class="win-en" id="winTxt"></p><p class="win-es" id="winEs"></p><p class="win-st" id="winStats"></p>
+            <div class="row" style="justify-content:center">
+              <button class="btn" id="winNext">Siguiente ruta</button>
+              <button class="btn ghost" id="winAgain">Repetir</button>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Controles de dirección -->
+    <!-- Panel misión lateral (≥1024px siempre visible) -->
+    <div class="gd-panel" id="gdPanel">
+      <div class="panel-route" id="rnum">Ruta 1 de 10</div>
+      <div class="panel-q">
+        <strong id="q"></strong>
+        <span id="qes"></span>
+      </div>
+      <div class="panel-prog">
+        <div class="panel-prog-bar"><i id="pbar"></i></div>
+        <div class="panel-pct" id="pct">0%</div>
+      </div>
+      <div class="panel-stats">
+        <span>Pasos: <b id="moves">0</b></span>
+        <span>Errores: <b id="errs">0</b></span>
+        <span>Rumbo: <b id="compass">North</b></span>
+      </div>
+      <ol class="panel-steps" id="steps"></ol>
+      <div class="panel-actions">
+        <button class="btn ghost xs" id="hearQ">🔊 Pregunta</button>
+        <button class="btn ghost xs" id="hear">🔊 Paso</button>
+        <button class="btn ghost xs" id="restart">↺ Reiniciar</button>
+      </div>
+      <div class="panel-checks">
+        <label class="chk"><input type="checkbox" id="autoSay"> Leer pasos en voz alta</label>
+        <label class="chk"><input type="checkbox" id="showTrail"> Mostrar camino (ayuda)</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Fila inferior: controles -->
+  <div class="gd-bottom">
+    <!-- Pad de dirección -->
     <div class="pad" aria-label="Controles">
       <button data-act="left" aria-label="Girar a la izquierda">&#8592;<small>Turn left</small></button>
       <button data-act="fwd" aria-label="Avanzar">&#8593;<small>Go straight</small></button>
@@ -275,42 +586,42 @@ kbd{display:inline-block;min-width:22px;text-align:center;padding:1px 5px;border
       <button data-act="back" aria-label="Dar la vuelta">&#8595;<small>Turn around</small></button>
     </div>
 
-    <!-- Info drawer: panel horizontal que aparece al hacer clic en un chip -->
+    <!-- Info drawer: visible en móvil (< 1024px) -->
     <div class="info-drawer" id="infoDrawer" aria-live="polite">
       <div class="info-drawer-inner">
         <div class="id-top">
           <div class="id-question">
-            <strong id="q"></strong>
-            <span id="qes"></span>
+            <strong id="q-mob"></strong>
+            <span id="qes-mob"></span>
           </div>
           <div class="id-actions">
-            <button class="btn ghost xs" id="hearQ">🔊 Pregunta</button>
-            <button class="btn ghost xs" id="hear">🔊 Paso actual</button>
-            <button class="btn ghost xs" id="restart">↺ Reiniciar</button>
+            <button class="btn ghost xs" id="hearQ-mob">🔊 Pregunta</button>
+            <button class="btn ghost xs" id="hear-mob">🔊 Paso</button>
+            <button class="btn ghost xs" id="restart-mob">↺</button>
             <button class="id-close" id="closeDrawer" aria-label="Cerrar">✕</button>
           </div>
         </div>
         <div class="id-prog">
-          <div id="rnum" style="font-size:13px;color:#9aa3b8;white-space:nowrap"></div>
-          <div class="id-prog-bar"><i id="pbar"></i></div>
-          <div class="id-pct" id="pct">0%</div>
+          <div id="rnum-mob" style="font-size:12px;color:#9aa3b8;white-space:nowrap"></div>
+          <div class="id-prog-bar"><i id="pbar-mob"></i></div>
+          <div class="id-pct" id="pct-mob">0%</div>
         </div>
         <div class="id-stats">
-          <span>Pasos: <b id="moves">0</b></span>
-          <span>Errores: <b id="errs">0</b></span>
-          <span>Mirando: <b id="compass">North</b></span>
+          <span>Pasos: <b id="moves-mob">0</b></span>
+          <span>Errores: <b id="errs-mob">0</b></span>
         </div>
-        <ol class="id-steps" id="steps"></ol>
+        <ol class="id-steps" id="steps-mob"></ol>
         <div class="id-checks">
-          <label class="chk"><input type="checkbox" id="autoSay"> Leer pasos en voz alta</label>
-          <label class="chk"><input type="checkbox" id="showTrail"> Mostrar camino (ayuda)</label>
+          <label class="chk"><input type="checkbox" id="autoSay-mob"> Leer en voz alta</label>
+          <label class="chk"><input type="checkbox" id="showTrail-mob"> Mostrar camino</label>
         </div>
       </div>
     </div>
 
-    <p class="gd-help">Teclado: <kbd>&#8593;</kbd> avanza · <kbd>&#8592;</kbd> <kbd>&#8594;</kbd> gira · <kbd>&#8595;</kbd> da la vuelta. Clic en un número para ver la misión.</p>
+    <p class="gd-help">Teclado: <kbd>&#8593;</kbd> avanza · <kbd>&#8592;</kbd><kbd>&#8594;</kbd> gira · <kbd>&#8595;</kbd> vuelta · <kbd>F</kbd> seguir · <kbd>V</kbd> ver todo</p>
   </div>
 </section>
+
 <script src="game.js" defer></script>
 
 <script type="module">
@@ -338,7 +649,6 @@ const M=[
   fb:'Se responde «To go» (para llevar) o «For here» (para comer aquí).'}
 ];
 
-/* ---------- escenas originales dibujadas en canvas ---------- */
 let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647);
 const W=1200,H=800;
 function sky(g,stops){const s=g.createLinearGradient(0,0,0,H);stops.forEach(([p,c])=>s.addColorStop(p,c));g.fillStyle=s;g.fillRect(0,0,W,H)}
@@ -353,7 +663,6 @@ function neon(g,x,y,w,h,col,txt){g.save();g.shadowColor=col;g.shadowBlur=w*.25;g
 function car(g,x,y,s,col){g.fillStyle=col;g.beginPath();g.moveTo(x,y);g.lineTo(x,y-s*.25);g.lineTo(x+s*.25,y-s*.3);g.lineTo(x+s*.38,y-s*.52);g.lineTo(x+s*.72,y-s*.52);g.lineTo(x+s*.88,y-s*.3);g.lineTo(x+s,y-s*.26);g.lineTo(x+s,y);g.fill();
  g.fillStyle='#0b0d14';[x+s*.22,x+s*.8].forEach(cx=>{g.beginPath();g.arc(cx,y,s*.1,0,7);g.fill()});
  g.save();g.shadowColor='#ff3b3b';g.shadowBlur=s*.15;g.fillStyle='#ff4d4d';g.fillRect(x+s*.94,y-s*.24,s*.06,s*.06);g.restore()}
-
 const scenes={
  downtown(g){sky(g,[[0,'#120f2e'],[.45,'#3b1f4f'],[.62,'#f25c54']]);const vx=W*.52,hz=H*.5;
   for(let i=0;i<60;i++){g.fillStyle='#1a1838';const w=30+rnd()*50,h=60+rnd()*160;g.fillRect(rnd()*W,hz-h,w,h)}
@@ -400,7 +709,6 @@ const scenes={
 function makeScene(id){const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');seed=[...id].reduce((a,ch)=>a+ch.charCodeAt(0)*31,7);scenes[id](g);
  return new Promise(r=>c.toBlob(b=>r(URL.createObjectURL(b)),'image/jpeg',.9))}
 
-/* ---------- render de misiones ---------- */
 document.getElementById('missions').innerHTML=M.map((m,i)=>`
 <article class="card" id="m-${m.id}">
  <div class="fig" data-fig><span class="tag">${m.tag}</span><span class="time" data-time>cargando…</span>
@@ -418,7 +726,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)ret
  b.parentElement.querySelectorAll('.opt').forEach(x=>x.classList.remove('right','wrong'));b.classList.add(j===m.a?'right':'wrong');
  document.getElementById('fb'+b.dataset.m).textContent=(j===m.a?'¡Correcto! ':'Casi. ')+m.fb});
 
-/* ---------- métricas ---------- */
 const els=[document.getElementById('hero'),...document.querySelectorAll('[data-scene]')];
 const times=new Map();let readyMs=[];
 const fmtMB=b=>(b/1048576).toFixed(1)+' MB';
@@ -429,7 +736,6 @@ els.forEach(el=>{el.addEventListener('parallax-ready',()=>{const ms=performance.
   const t=el.closest('.fig').querySelector('[data-time]');if(t)t.textContent='listo en '+(ms/1000).toFixed(1)+' s';updateCount()});
  el.addEventListener('parallax-error',e=>{const t=el.closest('.fig').querySelector('[data-time]');if(t)t.textContent=e.detail.state==='unsupported'?'sin WebGPU: imagen plana':'no se pudo procesar'})});
 
-/* ---------- arranque de la librería ---------- */
 const base=new URL('./',location.href);
 async function start(){
  const scenesReady={hero:await makeScene('downtown')};
@@ -456,7 +762,6 @@ async function start(){
 function setGpu(c,t){document.getElementById('gpuDot').className='dot '+c;document.getElementById('gpuTxt').textContent=t}
 start();
 
-/* ---------- controles ---------- */
 document.getElementById('str').addEventListener('input',e=>{document.getElementById('strV').textContent=(+e.target.value).toFixed(2);els.forEach(el=>el.setAttribute('strength',e.target.value))});
 document.getElementById('view').addEventListener('change',e=>els.forEach(el=>el.setAttribute('view',e.target.value)));
 document.getElementById('model').addEventListener('change',e=>{const lib=window.__lib;if(!lib)return;const sp=window.__models[e.target.value];
@@ -472,7 +777,6 @@ document.querySelectorAll('[data-fig],#heroFig').forEach((f,k)=>{f.addEventListe
 </script>
 
 <script>
-// Auto-selección de tab por hash o query param ?tab=neon|mapa
 (function(){
   function selectTab(id) {
     var t1 = document.getElementById('tab1');
@@ -485,16 +789,13 @@ document.querySelectorAll('[data-fig],#heroFig').forEach((f,k)=>{f.addEventListe
       if(t2) { t2.hidden = true; }
     }
   }
-  // Leer hash o query param al cargar
   var params = new URLSearchParams(location.search);
   var tab = params.get('tab') || (location.hash === '#mapa' ? 'mapa' : 'neon');
   document.addEventListener('DOMContentLoaded', function(){ selectTab(tab); });
-  // Permitir cambio de tab desde el padre via postMessage
   window.addEventListener('message', function(e){
     if(e.data && e.data.tab) selectTab(e.data.tab);
   });
 })();
 </script>
-
 </body>
 </html>

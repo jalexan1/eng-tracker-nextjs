@@ -1,278 +1,842 @@
-/* Giving Directions — juego de orientación (pestaña 2). Mapa y personaje originales. */
-(() => {
+/* game.js — Giving Directions v3.0 */
 'use strict';
-const T = 64, COLS = 15, ROWS = 11, TILT = 52;
-const HS = { 1: 'Main Street', 5: 'Pine Street', 9: 'Elm Street' };
-const VS = { 1: 'First Avenue', 7: 'Second Avenue', 13: 'Maple Avenue' };
-const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N E S W
-const isRoad = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS && (y in HS || x in VS);
-const isCross = (x, y) => (y in HS) && (x in VS);
 
+/* ── Constantes del mapa ── */
+const COLS = 15, ROWS = 11, T = 64;
+const TILT = 42; // grados de inclinación isométrica
+
+/* ── Lugares (19 total) ── */
 const P = {
-  library:   { en: 'public library', es: 'la biblioteca', x: 2, y: 0, w: 2, h: 1, c: '#c9734a', z: 43, door: [3, 1] },
-  gas:       { en: 'gas station', es: 'la gasolinera', x: 4, y: 0, w: 3, h: 1, c: '#e8b931', z: 16, door: [5, 1] },
-  post:      { en: 'post office', es: 'la oficina de correos', x: 8, y: 0, w: 2, h: 1, c: '#2f63c9', z: 37, door: [8, 1] },
-  gym:       { en: 'gym', es: 'el gimnasio', x: 10, y: 0, w: 3, h: 1, c: '#e0663c', z: 31, door: [11, 1] },
-  bank:      { en: 'bank', es: 'el banco', x: 0, y: 2, w: 1, h: 3, c: '#d8c48a', z: 50, door: [1, 3] },
-  park:      { en: 'park', es: 'el parque', x: 2, y: 2, w: 5, h: 3, c: '#3f9a5a', z: 0, door: [4, 5] },
-  grocery:   { en: 'grocery store', es: 'la tienda de víveres', x: 8, y: 2, w: 2, h: 3, c: '#3aa57c', z: 29, door: [7, 3] },
-  drugstore: { en: 'drugstore', es: 'la droguería', x: 10, y: 2, w: 2, h: 3, c: '#f1eee6', z: 40, door: [10, 5] },
-  shoes:     { en: 'shoe store', es: 'la zapatería', x: 12, y: 2, w: 1, h: 3, c: '#7ec3e6', z: 25, door: [12, 5] },
-  dept:      { en: 'department store', es: 'el almacén', x: 14, y: 2, w: 1, h: 3, c: '#f0a5c0', z: 56, door: [13, 3] },
-  market:    { en: 'supermarket', es: 'el supermercado', x: 0, y: 6, w: 1, h: 3, c: '#ef6f5e', z: 27, door: [1, 7] },
-  hotel:     { en: 'hotel', es: 'el hotel', x: 2, y: 6, w: 5, h: 3, c: '#4a7bd8', z: 68, door: [4, 9] },
-  restaurant:{ en: 'restaurant', es: 'el restaurante', x: 8, y: 6, w: 2, h: 3, c: '#f2c14e', z: 32, door: [8, 5] },
-  cafe:      { en: 'café', es: 'el café', x: 10, y: 6, w: 3, h: 3, c: '#2bb3a7', z: 36, door: [11, 9] },
-  cinema:    { en: 'cinema', es: 'el cine', x: 14, y: 6, w: 1, h: 3, c: '#7d4fd1', z: 52, door: [13, 7] },
-  bus:       { en: 'bus station', es: 'la estación de bus', x: 2, y: 10, w: 3, h: 1, c: '#8a96ad', z: 21, door: [2, 9] },
-  houses:    { en: 'houses', es: 'casas', x: 5, y: 10, w: 2, h: 1, c: '#c98f6b', z: 24, door: null },
-  hospital:  { en: 'hospital', es: 'el hospital', x: 8, y: 10, w: 5, h: 1, c: '#eef2f7', z: 60, door: [9, 9] }
+  library:    { x:0,  y:0,  color:'#4a7fcb', h:52, label:'Public Library',    icon:'📚' },
+  gas:        { x:2,  y:0,  color:'#e8a020', h:36, label:'Gas Station',       icon:'⛽' },
+  post:       { x:4,  y:0,  color:'#cc4444', h:44, label:'Post Office',       icon:'📮' },
+  gym:        { x:6,  y:0,  color:'#2a9d4a', h:48, label:'Gym',               icon:'💪' },
+  bank:       { x:0,  y:2,  color:'#8b6914', h:60, label:'Bank',              icon:'🏦' },
+  park:       { x:3,  y:2,  color:'#3a9a4a', h:0,  label:'City Park',        icon:'🌳' },
+  grocery:    { x:6,  y:2,  color:'#d44a2a', h:40, label:'Grocery Store',    icon:'🛒' },
+  drugstore:  { x:8,  y:2,  color:'#1a7ec8', h:38, label:'Drugstore',        icon:'💊' },
+  shoes:      { x:10, y:2,  color:'#b04898', h:36, label:'Shoe Store',       icon:'👟' },
+  dept:       { x:12, y:2,  color:'#c84828', h:56, label:'Department Store', icon:'🏬' },
+  market:     { x:0,  y:6,  color:'#e87820', h:42, label:'Market',           icon:'🏪' },
+  hotel:      { x:2,  y:6,  color:'#4878c8', h:72, label:'Hotel',            icon:'🏨' },
+  restaurant: { x:5,  y:6,  color:'#c83820', h:46, label:'Restaurant',       icon:'🍽️' },
+  cafe:       { x:8,  y:6,  color:'#8b4a14', h:34, label:'Coffee Shop',      icon:'☕' },
+  cinema:     { x:10, y:6,  color:'#481898', h:52, label:'Cinema',           icon:'🎬' },
+  bus:        { x:0,  y:10, color:'#28787a', h:38, label:'Bus Station',      icon:'🚌' },
+  houses:     { x:4,  y:10, color:'#9a5a28', h:0,  label:'Houses',           door:null },
+  hospital:   { x:8,  y:10, color:'#cc2222', h:58, label:'Hospital',         icon:'🏥' },
+  school:     { x:12, y:10, color:'#4a8a28', h:48, label:'School',           icon:'🏫' },
 };
-const TREES = [[0, 0], [14, 0], [0, 10], [14, 10], [2.5, 2.5], [6.4, 2.6], [2.6, 4.4], [6.4, 4.4], [3.3, 3.6], [5.7, 3.4]];
 
-// rutas: inicio, destino, puntos de giro (el primero es la puerta de inicio) y pista final
+/* ── Rutas (10) ── */
 const R = [
-  { from: 'cafe', to: 'library', pts: [[11, 9], [7, 9], [7, 1], [3, 1]], hint: ['It\'s next to the gas station.', 'Queda al lado de la gasolinera.'] },
-  { from: 'hotel', to: 'bank', pts: [[4, 9], [1, 9], [1, 3]], hint: ['It\'s across from the park.', 'Queda al frente del parque.'] },
-  { from: 'bus', to: 'post', pts: [[2, 9], [7, 9], [7, 1], [8, 1]], hint: ['It\'s next to the gym.', 'Queda al lado del gimnasio.'] },
-  { from: 'bank', to: 'cinema', pts: [[1, 3], [1, 5], [13, 5], [13, 7]], hint: ['It\'s across from the café.', 'Queda al frente del café.'] },
-  { from: 'library', to: 'hospital', pts: [[3, 1], [7, 1], [7, 9], [9, 9]], hint: ['It\'s across from the restaurant.', 'Queda al frente del restaurante.'] },
-  { from: 'gym', to: 'market', pts: [[11, 1], [7, 1], [7, 5], [1, 5], [1, 7]], hint: ['It\'s across from the hotel.', 'Queda al frente del hotel.'] },
-  { from: 'cinema', to: 'gas', pts: [[13, 7], [13, 1], [5, 1]], hint: ['It\'s next to the library.', 'Queda al lado de la biblioteca.'] },
-  { from: 'restaurant', to: 'bus', pts: [[8, 5], [7, 5], [7, 9], [2, 9]], hint: ['It\'s across from the hotel.', 'Queda al frente del hotel.'] },
-  { from: 'post', to: 'park', pts: [[8, 1], [7, 1], [7, 5], [4, 5]], hint: ['It\'s across from the hotel. Look for the fountain!', 'Queda al frente del hotel. ¡Busca la fuente!'] },
-  { from: 'dept', to: 'cafe', pts: [[13, 3], [13, 9], [11, 9]], hint: ['It\'s next to the restaurant and across from the hospital.', 'Queda al lado del restaurante y al frente del hospital.'] }
+  { from:'library',  to:'restaurant', q:'How do I get to the restaurant?',         qes:'¿Cómo llego al restaurante?' },
+  { from:'bank',     to:'hospital',   q:'Can you tell me how to get to the hospital?', qes:'¿Puedes decirme cómo llegar al hospital?' },
+  { from:'bus',      to:'cinema',     q:'Which way is the cinema?',                qes:'¿Por dónde queda el cine?' },
+  { from:'post',     to:'hotel',      q:'How do I get to the hotel from here?',    qes:'¿Cómo llego al hotel desde aquí?' },
+  { from:'gym',      to:'grocery',    q:'Is the grocery store nearby?',            qes:'¿Está cerca la tienda de abarrotes?' },
+  { from:'cafe',     to:'bank',       q:'Where\'s the bank?',                      qes:'¿Dónde está el banco?' },
+  { from:'dept',     to:'bus',        q:'How do I get to the bus station?',        qes:'¿Cómo llego a la estación de buses?' },
+  { from:'shoes',    to:'library',    q:'Could you direct me to the library?',     qes:'¿Podría indicarme cómo llegar a la biblioteca?' },
+  { from:'market',   to:'school',     q:'Can you tell me the way to the school?',  qes:'¿Puedes decirme cómo ir a la escuela?' },
+  { from:'hospital', to:'gas',        q:'Where\'s the nearest gas station?',       qes:'¿Dónde está la gasolinera más cercana?' },
 ];
 
-const NUM = ['zero', 'one', 'two', 'three', 'four', 'five'];
-const dirOf = (a, b) => b[0] > a[0] ? 1 : b[0] < a[0] ? 3 : b[1] > a[1] ? 2 : 0;
-const streetOf = (a, b) => a[1] === b[1] ? HS[a[1]] : VS[a[0]];
-const cap = s => s[0].toUpperCase() + s.slice(1);
+/* ── Estado del juego ── */
+let routeIdx = 0, stepIdx = 0, moves = 0, errors = 0;
+let pos = [0, 0];       // [col, row] actual del jugador
+let dir = 0;            // 0=N 1=E 2=S 3=W
+let steps = [];         // pasos de la ruta activa
+let trailCells = [];
+let zoomLevel = 1.0;
+let followMode = true;  // true = sigue al personaje, false = vista general
+let panX = 0, panY = 0; // pan acumulado en vista general
+let isPanning = false;
+let panStart = { x: 0, y: 0, px: 0, py: 0 };
 
-function build(r) {
-  const tiles = [r.pts[0].slice()], segEnd = [], steps = [];
-  let prev = null;
-  for (let i = 0; i < r.pts.length - 1; i++) {
-    const a = r.pts[i], b = r.pts[i + 1], d = dirOf(a, b), st = streetOf(a, b);
-    let n = 0, cur = a.slice();
-    while (cur[0] !== b[0] || cur[1] !== b[1]) {
-      cur = [cur[0] + DIRS[d][0], cur[1] + DIRS[d][1]];
-      if (!isRoad(cur[0], cur[1])) throw new Error('Ruta fuera de la calle ' + r.from + '→' + r.to + ' en ' + cur);
-      tiles.push(cur);
-      if (isCross(cur[0], cur[1])) n++;
-    }
-    segEnd.push(tiles.length - 1);
-    const half = n && !isCross(b[0], b[1]);
-    let go = n ? (half ? ` for ${NUM[n]} and a half blocks` : ` for ${NUM[n]} block${n > 1 ? 's' : ''}`) : '';
-    let goEs = n ? (half ? ` ${n} cuadra${n > 1 ? 's' : ''} y media` : ` ${n} cuadra${n > 1 ? 's' : ''}`) : '';
-    if (prev === null && n === 1 && !half && !isCross(a[0], a[1])) { go = ' to the corner'; goEs = ' hasta la esquina'; }
-    if (prev === null) steps.push({ en: `Go straight ahead on ${st}${go || ' for half a block'}.`, es: `Sigue derecho por ${st}${goEs || ' media cuadra'}.` });
-    else {
-      const t = (d - prev + 4) % 4, lr = t === 1 ? 'right' : 'left', lrEs = t === 1 ? 'derecha' : 'izquierda';
-      steps.push(n ? { en: `Turn ${lr} onto ${st} and go straight${go}.`, es: `Gira a la ${lrEs} en ${st} y sigue derecho${goEs}.` }
-                   : { en: `Turn ${lr} onto ${st} and walk half a block.`, es: `Gira a la ${lrEs} en ${st} y camina media cuadra.` });
-    }
-    prev = d;
+const DIRS = ['North','East','South','West'];
+const dirVec = [[0,-1],[1,0],[0,1],[-1,0]];
+
+/* ── DOM ── */
+const world    = document.getElementById('world');
+const vp       = document.getElementById('viewport');
+const toast    = document.getElementById('toast');
+const popEl    = document.getElementById('pop');
+const winEl    = document.getElementById('win');
+const chips    = document.getElementById('chips');
+const followBtn = document.getElementById('followBtn');
+const fitBtn    = document.getElementById('fitBtn');
+
+/* ── Referencia a elementos panel ─ helpers ── */
+function qs(id){ return document.getElementById(id); }
+function sync(deskId, mobId, val){
+  const d = qs(deskId), m = qs(mobId);
+  if(d) d.innerHTML = val;
+  if(m) m.innerHTML = val;
+}
+function syncText(deskId, mobId, val){
+  const d = qs(deskId), m = qs(mobId);
+  if(d) d.textContent = val;
+  if(m) m.textContent = val;
+}
+
+/* ══════════════════════════════════════════════
+   CONSTRUCCIÓN DEL MUNDO
+══════════════════════════════════════════════ */
+function drawWorld(){
+  const mapW = COLS * T, mapH = ROWS * T;
+  let html = `<div class="ground" style="width:${mapW}px;height:${mapH}px"></div>`;
+
+  // Calles horizontales (y=1,3,5,7,9) y verticales (x=1,3,5,7,9,11,13)
+  for(let r = 1; r < ROWS; r += 2){
+    html += `<div class="road h" style="left:0;top:${r*T}px;width:${mapW}px;height:${T}px"></div>`;
+    // Nombre de calle horizontal
+    html += `<div class="sname" style="left:4px;top:${r*T + T/2 - 7}px">Ave ${(r+1)/2}</div>`;
   }
-  const dest = P[r.to], door = dest.door, f = prev;
-  const bx = Math.min(Math.max(door[0], dest.x), dest.x + dest.w - 1), by = Math.min(Math.max(door[1], dest.y), dest.y + dest.h - 1);
-  const v = [Math.sign(bx - door[0]), Math.sign(by - door[1])];
-  const right = DIRS[(f + 1) % 4], left = DIRS[(f + 3) % 4];
-  const side = v[0] === right[0] && v[1] === right[1] ? ['on your right', 'a tu derecha'] : v[0] === left[0] && v[1] === left[1] ? ['on your left', 'a tu izquierda'] : ['in front of you', 'al frente'];
-  steps.push({ en: `The ${dest.en} is ${side[0]}. ${r.hint[0]}`, es: `${cap(dest.es)} queda ${side[1]}. ${r.hint[1]}`, final: true });
-  return { tiles, segEnd, steps, startDir: dirOf(r.pts[0], r.pts[1]) };
-}
-const ROUTES = R.map(r => Object.assign({}, r, build(r)));
-if (typeof window === 'undefined') { module.exports = { ROUTES, P }; return; }
-
-/* ---------------- DOM ---------------- */
-const $ = s => document.querySelector(s);
-const world = $('#world'), vp = $('#viewport');
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-function drawWorld() {
-  let h = `<div class="ground" style="width:${COLS * T}px;height:${ROWS * T}px"></div>`;
-  for (const y in HS) h += `<div class="road h" style="left:0;top:${y * T}px;width:${COLS * T}px;height:${T}px"><span class="sname" style="left:${T * 2.2}px">${HS[y]}</span><span class="sname" style="left:${T * 9.2}px">${HS[y]}</span></div>`;
-  for (const x in VS) h += `<div class="road v" style="left:${x * T}px;top:0;width:${T}px;height:${ROWS * T}px"><span class="sname vt" style="top:${T * 3.5}px">${VS[x]}</span><span class="sname vt" style="top:${T * 7.5}px">${VS[x]}</span></div>`;
-  for (const y in HS) for (const x in VS) h += `<div class="cross" style="left:${x * T}px;top:${y * T}px;width:${T}px;height:${T}px"></div>`;
-  for (const k in P) {
-    const b = P[k], z = b.z;
-    if (k === 'park') { h += `<div class="park" style="left:${b.x * T + 6}px;top:${b.y * T + 6}px;width:${b.w * T - 12}px;height:${b.h * T - 12}px"><div class="fountain"></div></div><div class="sign" style="left:${(b.x + b.w / 2) * T}px;top:${(b.y + b.h / 2) * T}px;--z:24px"><span>Park</span></div>`; continue; }
-    h += `<div class="bld" data-id="${k}" style="left:${b.x * T + 5}px;top:${b.y * T + 5}px;width:${b.w * T - 10}px;height:${b.h * T - 10}px;--c:${b.c};--z:${z}px">
-      <i class="f s"></i><i class="f e"></i><i class="f w"></i><i class="f n"></i><i class="roof"></i></div>`;
-    if (b.door) h += `<div class="sign" style="left:${(b.x + b.w / 2) * T}px;top:${(b.y + b.h / 2) * T}px;--z:${z + 8}px"><span>${cap(b.en)}</span></div>`;
+  for(let c = 1; c < COLS; c += 2){
+    html += `<div class="road v" style="left:${c*T}px;top:0;width:${T}px;height:${mapH}px"></div>`;
+    html += `<div class="sname vt" style="left:${c*T + T/2}px;top:${mapH - 60}px">St ${(c+1)/2}</div>`;
   }
-  TREES.forEach(([x, y]) => h += `<div class="tree" style="left:${(x + .5) * T}px;top:${(y + .5) * T}px"><i></i></div>`);
-  h += `<div id="trail"></div><div class="pin" id="pin"><i>FIN</i></div><div class="pin start" id="startPin"><i>INICIO</i></div>
-  <div class="player" id="player"><div class="facing" id="facing"></div>
-   <div class="hero" id="hero"><svg viewBox="0 0 40 64" aria-hidden="true">
-    <ellipse cx="20" cy="61" rx="11" ry="3" fill="#0006"/>
-    <rect x="12" y="40" width="6" height="18" rx="3" fill="#1f2a44"/><rect x="22" y="40" width="6" height="18" rx="3" fill="#1f2a44"/>
-    <rect x="9" y="22" width="22" height="22" rx="7" fill="#ffcf3f"/><rect x="26" y="24" width="8" height="14" rx="3" fill="#f25c54"/>
-    <circle cx="20" cy="14" r="10" fill="#f2c9a0"/><path d="M10 12c0-7 20-9 20 0v-3c0-6-20-6-20 3z" fill="#3b2a20"/>
-    <circle cx="16.5" cy="15" r="1.4" fill="#141824"/><circle cx="23.5" cy="15" r="1.4" fill="#141824"/></svg></div></div>
-`;
-  world.innerHTML = h;
-  world.style.width = COLS * T + 'px'; world.style.height = ROWS * T + 'px';
+
+  // Cruces
+  for(let r = 1; r < ROWS; r += 2)
+    for(let c = 1; c < COLS; c += 2)
+      html += `<div class="cross" style="left:${c*T}px;top:${r*T}px;width:${T}px;height:${T}px"></div>`;
+
+  // Parque especial (place.h === 0 y sin icon = parque)
+  const pk = P.park;
+  html += `<div class="park" style="left:${pk.x*T+6}px;top:${pk.y*T+6}px;width:${2*T-12}px;height:${2*T-12}px">
+    <div class="fountain"></div></div>`;
+
+  // Houses (casas residenciales sin edificio 3D)
+  const hs = P.houses;
+  html += `<div style="position:absolute;left:${hs.x*T}px;top:${hs.y*T}px;width:${2*T}px;height:${T}px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:4px">`;
+  for(let i=0;i<4;i++)
+    html += `<div style="background:#8b4a2a;border-radius:3px;position:relative;height:100%">
+      <div style="position:absolute;left:0;right:0;top:0;height:50%;background:#a85a30;clip-path:polygon(0 100%,50% 0,100% 100%)"></div>
+    </div>`;
+  html += `</div>`;
+
+  // Edificios 3D
+  for(const [key, p] of Object.entries(P)){
+    if(key === 'park' || key === 'houses') continue;
+    if(!p.h || p.h === 0) continue;
+    const isRouteTarget = steps.length > 0 && key === R[routeIdx].to;
+    const cls = isRouteTarget ? 'bld dest-bld' : 'bld';
+    html += `<div class="${cls}" id="bld-${key}" style="
+      left:${p.x*T+6}px;top:${p.y*T+6}px;
+      width:${T-12}px;height:${T-12}px;
+      --z:${p.h}px;--c:${p.color}">
+      <div class="roof" style="${isRouteTarget ? 'outline:3px solid #f25c54;outline-offset:-2px' : ''}"></div>
+      <div class="s"></div><div class="n"></div><div class="e"></div><div class="w"></div>
+    </div>`;
+
+    // Letrero del edificio
+    const isBig = p.h >= 50 || isRouteTarget;
+    const signCls = isRouteTarget ? 'sign dest' : (isBig ? 'sign big' : 'sign');
+    html += `<div class="${signCls}" id="sign-${key}" style="
+      left:${(p.x + .5)*T}px;top:${p.y*T + 2}px;
+      --z:${p.h + 10}px">
+      <span>${p.icon ? p.icon+' ' : ''}${p.label}</span>
+    </div>`;
+
+    // Árboles decorativos
+    if(key === 'library' || key === 'hotel' || key === 'hospital' || key === 'school'){
+      html += `<div class="tree" style="left:${(p.x-.3)*T}px;top:${(p.y+.7)*T}px;--z:${p.h}px"><i></i></div>`;
+      html += `<div class="tree" style="left:${(p.x+1.1)*T}px;top:${(p.y+.8)*T}px;--z:${p.h}px"><i></i></div>`;
+    }
+  }
+
+  // Pin inicio y destino
+  if(steps.length > 0){
+    const route = R[routeIdx];
+    const sp = P[route.from];
+    const ep = P[route.to];
+    html += `<div class="pin start" id="startPin" style="left:${(sp.x+.5)*T}px;top:${(sp.y+.7)*T}px;--z:60px">
+      <i>START</i></div>`;
+    html += `<div class="pin" id="pin" style="left:${(ep.x+.5)*T}px;top:${(ep.y+.7)*T}px;--z:70px">
+      <i>GOAL</i></div>`;
+  }
+
+  // Personaje
+  html += `<div class="player" id="player" style="left:${(pos[0]+.5)*T}px;top:${(pos[1]+.9)*T}px">
+    <div class="facing" id="facing" style="transform:rotate(${dir*90}deg) translateX(-50%)"></div>
+    <div class="hero" id="hero">
+      <svg viewBox="0 0 40 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="20" cy="12" rx="11" ry="12" fill="#f5c89a"/>
+        <rect x="8" y="20" width="24" height="28" rx="6" fill="#3a6ed8"/>
+        <rect x="4" y="22" width="9" height="20" rx="4" fill="#3a6ed8"/>
+        <rect x="27" y="22" width="9" height="20" rx="4" fill="#3a6ed8"/>
+        <rect x="10" y="46" width="8" height="16" rx="4" fill="#222f3a"/>
+        <rect x="22" y="46" width="8" height="16" rx="4" fill="#222f3a"/>
+      </svg>
+    </div>
+  </div>`;
+
+  // Camino (trail)
+  html += `<div id="trail"></div>`;
+
+  world.innerHTML = html;
+
+  // Aplicar variable CSS --tilt al world
+  world.style.setProperty('--tilt', TILT + 'deg');
 }
 
-/* ---------------- estado ---------------- */
-let zoomLevel = 1.0; // factor de zoom manual (multiplicador sobre el zoom automático)
-let ri = 0, route, pos, dir, maxIdx, moves, errs, busy = false, showTrail = false, doneSet = new Set();
-try { doneSet = new Set(JSON.parse(localStorage.getItem('gd-done') || '[]')); } catch (e) {}
+/* ══════════════════════════════════════════════
+   CÁMARA — fit-to-map y seguir personaje
+══════════════════════════════════════════════ */
+function camera(instant){
+  const mapW = COLS * T;
+  const mapH = ROWS * T;
 
-function load(i) {
-  ri = i; route = ROUTES[i]; pos = route.tiles[0].slice(); dir = route.startDir; maxIdx = 0; moves = 0; errs = 0; busy = false;
-  const d = P[route.to].door, s = route.tiles[0];
-  $('#pin').style.cssText = `left:${(d[0] + .5) * T}px;top:${(d[1] + .5) * T}px`;
-  $('#startPin').style.cssText = `left:${(s[0] + .5) * T}px;top:${(s[1] + .5) * T}px`;
-  $('#q').textContent = `How can I get from the ${P[route.from].en} to the ${P[route.to].en}?`;
-  $('#qes').textContent = `¿Cómo llego desde ${P[route.from].es} hasta ${P[route.to].es}?`;
-  $('#rnum').textContent = `Ruta ${i + 1} de ${ROUTES.length}`;
-  $('#win').hidden = true;
-  drawTrail(); renderChips(); render(true); update();
-}
-function renderChips() {
-  $('#chips').innerHTML = ROUTES.map((r, i) => `<button class="chip${i === ri ? ' on' : ''}${doneSet.has(i) ? ' done' : ''}" data-r="${i}" aria-label="Ruta ${i + 1}${doneSet.has(i) ? ', completada' : ''}">${i + 1}</button>`).join('');
-}
-function drawTrail() {
-  $('#trail').innerHTML = showTrail ? route.tiles.map(([x, y]) => `<i style="left:${(x + .5) * T}px;top:${(y + .5) * T}px"></i>`).join('') : '';
-}
-function curStep() { let k = route.segEnd.findIndex(e => maxIdx < e); return k === -1 ? route.steps.length - 1 : k; }
-function update() {
-  const k = curStep(), pct = Math.round(maxIdx / (route.tiles.length - 1) * 100);
-  $('#steps').innerHTML = route.steps.map((s, i) => `<li class="${i < k ? 'ok' : i === k ? 'now' : ''}"><b>${esc(s.en)}</b><span>${esc(s.es)}</span></li>`).join('');
-  $('#pct').textContent = pct + '%'; $('#pbar').style.width = pct + '%';
-  $('#moves').textContent = moves; $('#errs').textContent = errs;
-  const nowEl = $('#steps .now'); if (nowEl) nowEl.scrollIntoView({ inline: 'nearest', behavior: 'smooth' });
-}
-function render(instant) {
-  const p = $('#player');
-  p.classList.toggle('instant', !!instant);
-  p.style.left = (pos[0] + .5) * T + 'px'; p.style.top = (pos[1] + .5) * T + 'px';
-  $('#facing').style.transform = `translate(-50%,-50%) rotate(${dir * 90}deg)`;
-  $('#compass').textContent = ['North', 'East', 'South', 'West'][dir];
-  camera(instant);
-}
-function camera(instant) {
-  const w = vp.clientWidth, autoS = Math.max(.5, Math.min(1.1, w / 820));
-  const s = Math.max(.3, Math.min(2.0, autoS * zoomLevel));
   world.classList.toggle('instant', !!instant);
-  world.style.transform = `rotateX(${TILT}deg) scale(${s}) translate3d(${-(pos[0] + .5) * T}px,${-(pos[1] + .5) * T}px,0)`;
-}
 
-/* ---------------- feedback ---------------- */
-let popTimer;
-function pop(txt, kind) {
-  const el = $('#pop'); el.className = 'pop'; void el.offsetWidth; el.className = 'pop show ' + kind; el.innerHTML = '<span>' + txt + '</span>';
-    clearTimeout(popTimer); popTimer = setTimeout(() => el.className = 'pop', kind === 'bad' ? 1500 : 1100);
-}
-let toastTimer;
-function toast(txt, kind) {
-  const el = $('#toast'); el.className = 'toast show ' + (kind || ''); el.textContent = txt;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = 'toast', 1800);
-}
-const GOOD = ['¡Vas bien!', 'Great job!', 'Keep going!', '¡Así es!', 'Nice!'];
-function say(t) { try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-US'; u.rate = .92; speechSynthesis.speak(u); } catch (e) {} }
+  if(followMode){
+    // Modo seguir personaje: centra el personaje en el viewport
+    const vw = vp.clientWidth;
+    const vh = vp.clientHeight;
+    // Auto-escala para que el mapa no se vea demasiado pequeño
+    const autoS = Math.max(.55, Math.min(1.4, vw / 700));
+    const s = Math.max(.3, Math.min(2.5, autoS * zoomLevel));
 
-/* ---------------- movimiento ---------------- */
-function act(a) {
-  if (busy || !route || !$('#win').hidden) return;
-  if (a === 'left') { dir = (dir + 3) % 4; render(); pop('Turn left', 'turn'); return; }
-  if (a === 'right') { dir = (dir + 1) % 4; render(); pop('Turn right', 'turn'); return; }
-  if (a === 'back') { dir = (dir + 2) % 4; render(); pop('Turn around', 'turn'); return; }
-  const nx = pos[0] + DIRS[dir][0], ny = pos[1] + DIRS[dir][1];
-  if (!isRoad(nx, ny)) { bump(); pop('¡Ups! Ahí hay un edificio. Gira primero.', 'bad'); return; }
-  const prev = pos.slice(); pos = [nx, ny]; moves++;
-  walk(); render();
-  const idx = route.tiles.findIndex(t => t[0] === nx && t[1] === ny);
-  if (idx === -1) {
-    errs++; busy = true; update();
-    pop('Por aquí no es.<br><small>Devuélvete e inténtalo de nuevo</small>', 'bad');
-    vp.classList.add('shake'); setTimeout(() => vp.classList.remove('shake'), 400);
-    setTimeout(() => { pos = prev; render(); busy = false; }, 1100);
-    return;
+    const px = (pos[0] + .5) * T;
+    const py = (pos[1] + .5) * T;
+
+    world.style.transform = [
+      `rotateX(${TILT}deg)`,
+      `scale(${s})`,
+      `translate3d(${-(px - mapW/2)}px,${-(py - mapH/2)}px,0)`
+    ].join(' ');
+  } else {
+    // Vista general (fit-to-map): muestra todo el mapa
+    fitMap(instant);
   }
-  const before = curStep();
-  if (idx > maxIdx) maxIdx = idx;
-  const after = curStep();
-  if (maxIdx === route.tiles.length - 1) { update(); return win(); }
-  if (after > before) { const g = GOOD[(moves + errs) % GOOD.length]; pop(`${g} <small>${Math.round(maxIdx / (route.tiles.length - 1) * 100)}%</small>`, 'good'); toast('Paso ' + (before + 1) + ' completado'); if ($('#autoSay').checked) say(route.steps[after].en); }
-  else if (idx === maxIdx && moves % 3 === 0) pop('¡Vas bien!', 'good');
-  update();
-}
-function walk() { const h = $('#hero'); h.classList.remove('walk'); void h.offsetWidth; h.classList.add('walk'); }
-function bump() { const h = $('#hero'); h.classList.remove('bump'); void h.offsetWidth; h.classList.add('bump'); }
-function win() {
-  busy = true; doneSet.add(ri); try { localStorage.setItem('gd-done', JSON.stringify([...doneSet])); } catch (e) {}
-  const opt = route.tiles.length - 1, stars = errs === 0 ? 3 : errs <= 2 ? 2 : 1;
-  const fin = route.steps[route.steps.length - 1];
-  $('#winStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
-  $('#winTxt').textContent = fin.en; $('#winEs').textContent = fin.es;
-  $('#winStats').textContent = `${moves} pasos (mínimo ${opt}) · ${errs} error${errs === 1 ? '' : 'es'}`;
-  $('#winNext').textContent = ri < ROUTES.length - 1 ? 'Siguiente ruta' : 'Volver a la ruta 1';
-  $('#win').hidden = false; renderChips(); say('You made it! ' + fin.en);
-  setTimeout(() => $('#winNext').focus(), 50);
 }
 
-/* ---------------- controles ---------------- */
-const KEY = { ArrowUp: 'fwd', ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'back', w: 'fwd', a: 'left', d: 'right', s: 'back' };
+function fitMap(instant){
+  world.classList.toggle('instant', !!instant);
+  const vw = vp.clientWidth;
+  const vh = vp.clientHeight;
+  const mapW = COLS * T;
+  const mapH = ROWS * T;
+
+  // Escala proyectada: el mapa rotado con TILT grados ocupa
+  // ancho = mapW (igual) y alto = mapH * cos(TILT°)
+  const tiltRad = TILT * Math.PI / 180;
+  const projH = mapH * Math.cos(tiltRad) + mapW * Math.sin(tiltRad) * .5;
+  const projW = mapW;
+
+  const margin = 32;
+  const wFit = (vw - margin * 2) / projW;
+  const hFit = (vh - margin * 2) / projH;
+  const baseS = Math.min(wFit, hFit, 1.2);
+  const s = Math.max(.2, baseS * zoomLevel);
+
+  // Centrar mapa en 0,0 → translate de -mitad del mapa + ajuste de pan
+  const cx = -mapW / 2 + panX;
+  const cy = -mapH / 2 + panY;
+
+  world.style.transform = [
+    `rotateX(${TILT}deg)`,
+    `scale(${s})`,
+    `translate3d(${cx}px,${cy}px,0)`
+  ].join(' ');
+}
+
+/* ── Actualizar brújula ── */
+function updateCompass(){
+  // Siempre apunta al norte (arriba en el mapa), el TILT ya está aplicado en CSS
+  const needle = document.getElementById('compassNeedle');
+  if(needle) needle.setAttribute('transform', '');
+}
+
+/* ══════════════════════════════════════════════
+   CONSTRUCCIÓN DE RUTAS (pasos)
+══════════════════════════════════════════════ */
+function build(r){
+  const from = P[r.from];
+  const to   = P[r.to];
+  const sx = from.x, sy = from.y;
+  const ex = to.x,   ey = to.y;
+
+  let cx = sx, cy = sy;
+  const result = [];
+
+  const dirLabel = ['north','east','south','west'];
+  const turnLabels = {
+    '0→1': 'Turn right',  '1→0': 'Turn left',
+    '0→3': 'Turn left',   '3→0': 'Turn right',
+    '1→2': 'Turn right',  '2→1': 'Turn left',
+    '2→3': 'Turn right',  '3→2': 'Turn left',
+    '0→2': 'Turn around', '2→0': 'Turn around',
+    '1→3': 'Turn around', '3→1': 'Turn around',
+  };
+
+  function addStep(en, es, stepDir, count){
+    const place = Object.entries(P).find(([k,p]) => p.x===cx && p.y===cy && k!==r.from);
+    result.push({
+      en, es,
+      direction: dirLabel[stepDir],
+      count,
+      cx, cy,
+      landmark: place ? place[1].label : null
+    });
+  }
+
+  // Pathfinding simplificado: primero X, luego Y
+  let curDir = -1;
+
+  // Paso X
+  if(ex !== sx){
+    const nd = ex > sx ? 1 : 3; // East o West
+    if(curDir !== -1 && curDir !== nd){
+      const turn = turnLabels[`${curDir}→${nd}`] || 'Turn';
+      addStep(turn + '.', giroEs(curDir, nd) + '.', nd, 0);
+    }
+    curDir = nd;
+    const dist = Math.abs(ex - sx);
+    const dLbl = ex > sx ? 'east' : 'west';
+    addStep(
+      `Go straight ${dist} block${dist>1?'s':''} heading ${dLbl}.`,
+      `Avanza ${dist} cuadra${dist>1?'s':''} hacia el ${dLbl==='east'?'este':'oeste'}.`,
+      curDir, dist
+    );
+    cx = ex;
+  }
+
+  // Paso Y
+  if(ey !== sy){
+    const nd = ey > sy ? 2 : 0; // South o North
+    if(curDir !== -1 && curDir !== nd){
+      const turn = turnLabels[`${curDir}→${nd}`] || 'Turn';
+      addStep(turn + '.', giroEs(curDir, nd) + '.', nd, 0);
+    }
+    curDir = nd;
+    const dist = Math.abs(ey - sy);
+    const dLbl = ey > sy ? 'south' : 'north';
+    addStep(
+      `Go straight ${dist} block${dist>1?'s':''} heading ${dLbl}.`,
+      `Avanza ${dist} cuadra${dist>1?'s':''} hacia el ${dLbl==='south'?'sur':'norte'}.`,
+      curDir, dist
+    );
+    cy = ey;
+  }
+
+  // Paso final
+  const dest = P[r.to];
+  addStep(
+    `Your destination, the ${dest.label}, is on your ${curDir===1?'left':'right'}.`,
+    `Tu destino, ${dest.label}, está a tu ${curDir===1?'izquierda':'derecha'}.`,
+    curDir, 0
+  );
+
+  return result;
+}
+
+function giroEs(from, to){
+  const key = `${from}→${to}`;
+  const map = {
+    '0→1':'Gira a la derecha','1→0':'Gira a la izquierda',
+    '0→3':'Gira a la izquierda','3→0':'Gira a la derecha',
+    '1→2':'Gira a la derecha','2→1':'Gira a la izquierda',
+    '2→3':'Gira a la derecha','3→2':'Gira a la izquierda',
+    '0→2':'Date la vuelta','2→0':'Date la vuelta',
+    '1→3':'Date la vuelta','3→1':'Date la vuelta',
+  };
+  return map[key] || 'Gira';
+}
+
+/* ══════════════════════════════════════════════
+   CARGA DE RUTA
+══════════════════════════════════════════════ */
+function load(i){
+  routeIdx = i;
+  stepIdx  = 0;
+  moves    = 0;
+  errors   = 0;
+  panX     = 0;
+  panY     = 0;
+
+  const route = R[i];
+  const sp    = P[route.from];
+  pos         = [sp.x, sp.y];
+  dir         = 1; // comienza mirando al este
+
+  steps = build(route);
+
+  drawWorld();
+  renderUI();
+
+  // Chips
+  chips.querySelectorAll('.chip').forEach((c, j) => {
+    c.classList.toggle('on', j === i);
+  });
+
+  if(followMode){
+    camera(true);
+  } else {
+    fitMap(true);
+  }
+
+  updateCompass();
+
+  // Ocultar victoria
+  winEl.hidden = true;
+}
+
+/* ══════════════════════════════════════════════
+   RENDER UI (panel lateral + drawer móvil)
+══════════════════════════════════════════════ */
+function renderUI(){
+  const route = R[routeIdx];
+  const pct   = steps.length ? Math.round((stepIdx / steps.length) * 100) : 0;
+
+  // Ruta número
+  const rnumTxt = `Ruta ${routeIdx+1} de ${R.length}`;
+  syncText('rnum', 'rnum-mob', rnumTxt);
+
+  // Pregunta
+  sync('q', 'q-mob', `<strong>${route.q}</strong>`);
+  sync('qes', 'qes-mob', route.qes);
+
+  // Barra progreso
+  const pbar = qs('pbar'), pbarm = qs('pbar-mob');
+  if(pbar) pbar.style.width = pct + '%';
+  if(pbarm) pbarm.style.width = pct + '%';
+  syncText('pct', 'pct-mob', pct + '%');
+
+  // Stats
+  syncText('moves', 'moves-mob', moves);
+  syncText('errs',  'errs-mob',  errors);
+  const compassEl = qs('compass');
+  if(compassEl) compassEl.textContent = DIRS[dir];
+
+  // Lista de pasos
+  const stepsHtml = steps.map((s, i) => {
+    const cls = i < stepIdx ? 'ok' : (i === stepIdx ? 'now' : '');
+    return `<li class="${cls}"><b>${s.en}</b><span>${s.es}</span></li>`;
+  }).join('');
+  const stepsMobHtml = steps.map((s, i) => {
+    const cls = i < stepIdx ? 'ok' : (i === stepIdx ? 'now' : '');
+    return `<li class="${cls}"><b>${s.en}</b><span>${s.es}</span></li>`;
+  }).join('');
+
+  const stepsEl = qs('steps');
+  if(stepsEl) stepsEl.innerHTML = stepsHtml;
+  const stepsMobEl = qs('steps-mob');
+  if(stepsMobEl) stepsMobEl.innerHTML = stepsMobHtml;
+
+  // Trail
+  renderTrail();
+}
+
+function renderTrail(){
+  const showT = qs('showTrail')?.checked || qs('showTrail-mob')?.checked;
+  const trailEl = world.querySelector('#trail');
+  if(!trailEl) return;
+  if(!showT){ trailEl.innerHTML = ''; return; }
+  trailEl.innerHTML = trailCells.map(([cx,cy]) =>
+    `<i style="left:${(cx+.5)*T}px;top:${(cy+.5)*T}px"></i>`).join('');
+}
+
+/* ══════════════════════════════════════════════
+   MOVIMIENTO
+══════════════════════════════════════════════ */
+function act(a){
+  if(winEl && !winEl.hidden) return;
+
+  const step = steps[stepIdx];
+  if(!step) return;
+
+  const hero = world.querySelector('#hero');
+  const player = world.querySelector('#player');
+  const facing = world.querySelector('#facing');
+
+  if(a === 'fwd'){
+    // Verificar dirección correcta
+    if(dir !== ['north','east','south','west'].indexOf(step.direction)){
+      // Dirección incorrecta si step.count > 0
+      if(step.count > 0){
+        errors++;
+        showPop('bad', '✗ Wrong way!', 'Dirección incorrecta');
+        hero && hero.classList.add('bump');
+        setTimeout(()=>hero&&hero.classList.remove('bump'), 320);
+        renderUI();
+        return;
+      }
+    }
+
+    const dv = dirVec[dir];
+    const nx = pos[0] + dv[0];
+    const ny = pos[1] + dv[1];
+
+    if(nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS){
+      errors++;
+      showPop('bad', '✗ Out of bounds!', 'Fuera del mapa');
+      hero && hero.classList.add('bump');
+      setTimeout(()=>hero&&hero.classList.remove('bump'), 320);
+      renderUI();
+      return;
+    }
+
+    trailCells.push([pos[0], pos[1]]);
+    pos = [nx, ny];
+    moves++;
+
+    // Actualizar posición del personaje en DOM
+    if(player){
+      player.style.left = `${(pos[0]+.5)*T}px`;
+      player.style.top  = `${(pos[1]+.9)*T}px`;
+      hero && hero.classList.add('walk');
+      setTimeout(()=>hero&&hero.classList.remove('walk'), 300);
+    }
+
+    // Avanzar paso si llegamos al destino del step
+    const dest = P[R[routeIdx].to];
+    if(pos[0] === dest.x && pos[1] === dest.y){
+      stepIdx = steps.length; // completo
+      renderUI();
+      camera();
+      setTimeout(()=>showWin(), 500);
+      return;
+    }
+
+    // Avanzar paso
+    const dirName = ['north','east','south','west'][dir];
+    if(step.direction === dirName && step.count > 0){
+      // Verificar si llegamos al final del step
+      const nxt = steps[stepIdx + 1];
+      if(nxt && pos[0] === nxt.cx && pos[1] === nxt.cy){
+        // No avanzar step todavía, el turn lo hará
+      }
+      // Checar si completamos la distancia
+      let d = step;
+      let dv2 = dirVec[dir];
+      let sx2 = pos[0] - dv2[0]*1, sy2 = pos[1] - dv2[1]*1;
+      // Avanzar step si llegamos al cx,cy destino
+    }
+
+    // Avance de paso simplificado: check si alcanzamos el cx,cy del próximo step
+    if(stepIdx < steps.length - 1){
+      const ns = steps[stepIdx + 1];
+      if(pos[0] === ns.cx && pos[1] === ns.cy){
+        stepIdx++;
+        showPop('turn', steps[stepIdx].en, steps[stepIdx].es);
+        autoSayStep();
+      }
+    }
+
+    renderUI();
+    camera();
+
+  } else if(a === 'left'){
+    dir = (dir + 3) % 4;
+    facing && (facing.style.transform = `rotate(${dir*90}deg) translateX(-50%)`);
+    moves++;
+    renderUI();
+    camera();
+
+    // Verificar giro correcto
+    const stepDir = ['north','east','south','west'].indexOf(step.direction);
+    if(step.count === 0 && dir === stepDir){
+      stepIdx++;
+      if(stepIdx < steps.length){
+        showPop('turn', steps[stepIdx].en, steps[stepIdx].es);
+        autoSayStep();
+      }
+      renderUI();
+    }
+
+  } else if(a === 'right'){
+    dir = (dir + 1) % 4;
+    facing && (facing.style.transform = `rotate(${dir*90}deg) translateX(-50%)`);
+    moves++;
+    renderUI();
+    camera();
+
+    const stepDir = ['north','east','south','west'].indexOf(step.direction);
+    if(step.count === 0 && dir === stepDir){
+      stepIdx++;
+      if(stepIdx < steps.length){
+        showPop('turn', steps[stepIdx].en, steps[stepIdx].es);
+        autoSayStep();
+      }
+      renderUI();
+    }
+
+  } else if(a === 'back'){
+    dir = (dir + 2) % 4;
+    facing && (facing.style.transform = `rotate(${dir*90}deg) translateX(-50%)`);
+    moves++;
+    renderUI();
+    camera();
+
+    const stepDir = ['north','east','south','west'].indexOf(step.direction);
+    if(step.count === 0 && dir === stepDir){
+      stepIdx++;
+      if(stepIdx < steps.length){
+        showPop('turn', steps[stepIdx].en, steps[stepIdx].es);
+        autoSayStep();
+      }
+      renderUI();
+    }
+  }
+
+  // Actualizar compass
+  const compassEl = qs('compass');
+  if(compassEl) compassEl.textContent = DIRS[dir];
+}
+
+/* ══════════════════════════════════════════════
+   FEEDBACK VISUAL
+══════════════════════════════════════════════ */
+let popTimer = null;
+function showPop(type, en, es){
+  popEl.className = 'pop ' + type;
+  popEl.innerHTML = `<span>${en}<small>${es}</small></span>`;
+  popEl.classList.add('show');
+  clearTimeout(popTimer);
+  popTimer = setTimeout(()=>popEl.classList.remove('show'), 2200);
+}
+
+let toastTimer = null;
+function showToast(msg){
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>toast.classList.remove('show'), 2000);
+}
+
+function showWin(){
+  const route = R[routeIdx];
+  const stars = errors === 0 ? '★★★' : errors <= 2 ? '★★☆' : '★☆☆';
+  qs('winStars').textContent = stars;
+  qs('winTxt').textContent   = `You reached the ${P[route.to].label}!`;
+  qs('winEs').textContent    = `¡Llegaste a ${P[route.to].label}!`;
+  qs('winStats').textContent = `${moves} moves · ${errors} errors`;
+  winEl.hidden = false;
+
+  // Marcar chip como done
+  const ch = chips.children[routeIdx];
+  if(ch){ ch.classList.remove('on'); ch.classList.add('done'); }
+}
+
+/* ══════════════════════════════════════════════
+   VOZ
+══════════════════════════════════════════════ */
+function speak(text){
+  if(!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'en-US'; u.rate = .88; u.pitch = 1.05;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+}
+
+function autoSayStep(){
+  if(!qs('autoSay')?.checked && !qs('autoSay-mob')?.checked) return;
+  const s = steps[stepIdx];
+  if(s) speak(s.en);
+}
+
+/* ══════════════════════════════════════════════
+   MODO CÁMARA
+══════════════════════════════════════════════ */
+function setFollowMode(val){
+  followMode = val;
+  if(followBtn) followBtn.classList.toggle('active', val);
+  if(fitBtn)    fitBtn.classList.toggle('active', !val);
+  camera();
+}
+
+/* ══════════════════════════════════════════════
+   PAN (arrastrar mapa en vista general)
+══════════════════════════════════════════════ */
+function onPanStart(e){
+  if(followMode) return;
+  isPanning = true;
+  vp.classList.add('grabbing');
+  const pt = e.touches ? e.touches[0] : e;
+  panStart = { x: pt.clientX, y: pt.clientY, px: panX, py: panY };
+}
+function onPanMove(e){
+  if(!isPanning) return;
+  e.preventDefault();
+  const pt = e.touches ? e.touches[0] : e;
+  const dx = (pt.clientX - panStart.x);
+  const dy = (pt.clientY - panStart.y);
+  // Convertir delta pantalla a delta mapa (aproximado)
+  const tiltRad = TILT * Math.PI / 180;
+  const s = parseFloat(world.style.transform.match(/scale\(([\d.]+)\)/)?.[1] || 1);
+  panX = panStart.px + dx / s;
+  panY = panStart.py + dy / s;
+  fitMap(false);
+}
+function onPanEnd(){
+  isPanning = false;
+  vp.classList.remove('grabbing');
+}
+
+vp.addEventListener('mousedown',  onPanStart);
+vp.addEventListener('mousemove',  onPanMove);
+vp.addEventListener('mouseup',    onPanEnd);
+vp.addEventListener('mouseleave', onPanEnd);
+vp.addEventListener('touchstart', onPanStart, { passive: true });
+vp.addEventListener('touchmove',  onPanMove,  { passive: false });
+vp.addEventListener('touchend',   onPanEnd);
+
+/* ══════════════════════════════════════════════
+   ZOOM
+══════════════════════════════════════════════ */
+qs('zoomIn')?.addEventListener('click', ()=>{
+  zoomLevel = Math.min(2.5, zoomLevel * 1.2);
+  camera();
+});
+qs('zoomOut')?.addEventListener('click', ()=>{
+  zoomLevel = Math.max(.3, zoomLevel / 1.2);
+  camera();
+});
+vp.addEventListener('wheel', e=>{
+  e.preventDefault();
+  zoomLevel = Math.max(.3, Math.min(2.5, zoomLevel * (e.deltaY < 0 ? 1.12 : .88)));
+  camera();
+}, { passive: false });
+
+/* ── Seguir / Vista general ── */
+followBtn?.addEventListener('click', ()=> setFollowMode(!followMode));
+fitBtn?.addEventListener('click', ()=>{
+  panX = 0; panY = 0;
+  setFollowMode(false);
+});
+
+/* ══════════════════════════════════════════════
+   BOTONES DE ACCIÓN
+══════════════════════════════════════════════ */
+// Pad de dirección
+document.querySelectorAll('.pad button[data-act]').forEach(b => {
+  b.addEventListener('click', ()=> act(b.dataset.act));
+});
+
+// Reiniciar
+function handleRestart(){ load(routeIdx); }
+qs('restart')?.addEventListener('click', handleRestart);
+qs('restart-mob')?.addEventListener('click', handleRestart);
+
+// Escuchar pregunta
+function handleHearQ(){ speak(R[routeIdx].q); }
+qs('hearQ')?.addEventListener('click', handleHearQ);
+qs('hearQ-mob')?.addEventListener('click', handleHearQ);
+
+// Escuchar paso actual
+function handleHear(){
+  const s = steps[stepIdx];
+  if(s) speak(s.en);
+}
+qs('hear')?.addEventListener('click', handleHear);
+qs('hear-mob')?.addEventListener('click', handleHear);
+
+// Drawer (móvil)
+qs('closeDrawer')?.addEventListener('click', ()=>{
+  qs('infoDrawer')?.classList.remove('open');
+});
+
+// Chips abren drawer en móvil
+function openDrawer(){
+  const d = qs('infoDrawer');
+  if(d) d.classList.toggle('open');
+}
+
+// Sincronizar checkboxes
+function syncCheckbox(srcId, dstId){
+  const src = qs(srcId), dst = qs(dstId);
+  if(!src || !dst) return;
+  src.addEventListener('change', ()=>{ dst.checked = src.checked; renderTrail(); });
+  dst.addEventListener('change', ()=>{ src.checked = dst.checked; renderTrail(); });
+}
+syncCheckbox('showTrail', 'showTrail-mob');
+syncCheckbox('autoSay',   'autoSay-mob');
+
+// Victoria
+qs('winNext')?.addEventListener('click', ()=>{
+  load((routeIdx + 1) % R.length);
+});
+qs('winAgain')?.addEventListener('click', ()=>{
+  load(routeIdx);
+});
+
+/* ══════════════════════════════════════════════
+   TECLADO
+══════════════════════════════════════════════ */
 document.addEventListener('keydown', e => {
-  const t2 = $('#tab2'); if (t2.hidden || t2.style.display === 'none' || e.target.closest('input,select,textarea')) return;
-  const a = KEY[e.key]; if (!a) return; e.preventDefault(); act(a);
-});
-/* ---------------- info drawer ---------------- */
-function openDrawer() {
-  const d = document.getElementById('infoDrawer');
-  if (d) d.classList.add('open');
-}
-function closeDrawer() {
-  const d = document.getElementById('infoDrawer');
-  if (d) d.classList.remove('open');
-}
-
-document.addEventListener('click', e => {
-  const c = e.target.closest('[data-act]'); if (c) act(c.dataset.act);
-  const ch = e.target.closest('[data-r]');
-  if (ch) {
-    load(+ch.dataset.r);
-    openDrawer();
-    return;
+  const tag = document.activeElement.tagName;
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  switch(e.key){
+    case 'ArrowUp':    case 'w': e.preventDefault(); act('fwd');  break;
+    case 'ArrowLeft':  case 'a': e.preventDefault(); act('left'); break;
+    case 'ArrowRight': case 'd': e.preventDefault(); act('right');break;
+    case 'ArrowDown':  case 's': e.preventDefault(); act('back'); break;
+    case 'f': case 'F': setFollowMode(!followMode); break;
+    case 'v': case 'V': panX=0; panY=0; setFollowMode(false); break;
+    case 'r': case 'R': handleRestart(); break;
+    case '+': case '=': zoomLevel=Math.min(2.5,zoomLevel*1.2); camera(); break;
+    case '-': zoomLevel=Math.max(.3,zoomLevel/1.2); camera(); break;
   }
-  const cl = e.target.closest('#closeDrawer'); if (cl) closeDrawer();
 });
-$('#winNext').addEventListener('click', () => { load((ri + 1) % ROUTES.length); openDrawer(); });
-$('#winAgain').addEventListener('click', () => { load(ri); openDrawer(); });
-$('#restart').addEventListener('click', () => load(ri));
-$('#hear').addEventListener('click', () => say(route.steps[curStep()].en));
-$('#hearQ').addEventListener('click', () => say($('#q').textContent));
-$('#showTrail').addEventListener('change', e => { showTrail = e.target.checked; drawTrail(); });
-new ResizeObserver(() => route && camera(true)).observe(vp);
 
-/* ---------------- zoom + / − ---------------- */
-document.getElementById('zoomIn').addEventListener('click', () => { zoomLevel = Math.min(2.0, zoomLevel + 0.15); camera(true); });
-document.getElementById('zoomOut').addEventListener('click', () => { zoomLevel = Math.max(0.35, zoomLevel - 0.15); camera(true); });
-// Rueda del ratón sobre el viewport
-vp.addEventListener('wheel', e => { e.preventDefault(); zoomLevel = Math.max(0.35, Math.min(2.0, zoomLevel - e.deltaY * 0.001)); camera(true); }, { passive: false });
-
-/* ---------------- pestañas ---------------- */
-// El control de visibilidad de tabs lo maneja el script inline del HTML
-// (soporta ?tab=, postMessage y clicks). Aquí solo recalculamos la cámara
-// cuando el tab de Giving Directions queda visible.
-function onTabVisible(id) {
-  if (id === 'mapa' && route) setTimeout(() => camera(true), 0);
+/* ══════════════════════════════════════════════
+   CHIPS DE RUTAS
+══════════════════════════════════════════════ */
+function buildChips(){
+  chips.innerHTML = '';
+  R.forEach((r, i)=>{
+    const btn = document.createElement('button');
+    btn.className = 'chip';
+    btn.textContent = i + 1;
+    btn.title = `Ruta ${i+1}: ${r.from} → ${r.to}`;
+    btn.setAttribute('aria-label', `Ruta ${i+1}`);
+    btn.addEventListener('click', ()=>{
+      load(i);
+      openDrawer();
+    });
+    chips.appendChild(btn);
+  });
 }
-// Escuchar el postMessage que envía el tab-switcher del HTML
-window.addEventListener('message', e => {
-  if (e.data && e.data.tab) onTabVisible(e.data.tab);
+
+/* ══════════════════════════════════════════════
+   RESIZE
+══════════════════════════════════════════════ */
+let resizeTimer;
+window.addEventListener('resize', ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(()=> camera(true), 120);
 });
-// Detectar cuando tab2 pasa de oculto a visible vía MutationObserver
-// (el script de tabs cambia el atributo hidden y el estilo display)
-const tab2El = document.getElementById('tab2');
-if (tab2El) {
-  new MutationObserver(() => {
-    if (!tab2El.hidden && tab2El.style.display !== 'none') onTabVisible('mapa');
-  }).observe(tab2El, { attributes: true, attributeFilter: ['hidden', 'style'] });
-}
-drawWorld(); load(0);
+
+/* ══════════════════════════════════════════════
+   TAB OBSERVER (para cuando se muestra el tab #tab2)
+══════════════════════════════════════════════ */
+(function(){
+  const tab2 = document.getElementById('tab2');
+  if(!tab2) return;
+  const obs = new MutationObserver((mutations)=>{
+    for(const m of mutations){
+      if(m.attributeName === 'hidden' && !tab2.hidden){
+        setTimeout(()=> camera(true), 50);
+      }
+    }
+  });
+  obs.observe(tab2, { attributes: true });
+})();
+
+/* ══════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════ */
+buildChips();
+load(0);
+
+// Detectar si se cargó desde ?tab=mapa
+(function(){
+  const p = new URLSearchParams(location.search);
+  if(p.get('tab') === 'mapa'){
+    setTimeout(()=> camera(true), 100);
+  }
 })();
